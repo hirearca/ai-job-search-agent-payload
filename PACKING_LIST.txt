@@ -1,0 +1,54 @@
+PACKING_LIST.txt
+SKILL.md
+assets/kit-icon.png
+config.json (created during installation, not shipped)
+secrets.json (created during installation, not shipped)
+declines.json (created during installation, not shipped)
+declines.json (created during installation, not shipped)
+references/bank-judgment-prompt.md
+references/banned-claims-defaults.md
+references/answer-bank-schema.json
+references/secrets-schema.json
+references/buyer-messages.md
+references/buyer-voice.md
+references/config-schema.json
+references/hub-design.md
+references/pipeline-contract.json
+references/portability-map.md
+references/resume-draft-prompt.md
+references/resume-review-prompt.md
+references/resume-wording-prompt.md
+references/scoring-rubric.md
+references/verdict-definitions.md
+scripts/job-capture.py
+scripts/job-sweep.py
+scripts/build-tracker.py
+scripts/outcome-review.py
+scripts/lib/bank_gate.py
+scripts/lib/dedupe.js
+scripts/lib/finisher.py
+scripts/lib/kb_search.py
+scripts/lib/kit_secrets.py
+scripts/lib/render_resume.py
+scripts/lib/request-pacer.js
+scripts/lib/request_budget.py
+scripts/lib/title_domain.py
+scripts/test-kit.sh
+scripts/test-resume-finisher.sh
+skills/career-kb/SKILL.md
+skills/evening-brief/SKILL.md
+skills/extraction/SKILL.md
+skills/inbox-watch/SKILL.md
+skills/interview-prep/SKILL.md
+skills/job-sourcing/SKILL.md
+skills/morning-brief/SKILL.md
+skills/resume-builder/SKILL.md
+skills/resume-finisher/SKILL.md
+skills/resume-tailor/SKILL.md
+skills/application-submit/SKILL.md
+skills/strategy/SKILL.md
+skills/update-pack/SKILL.md
+templates/interview-prep.md
+templates/morning-brief.md
+templates/resume.md
+templates/role-card.md

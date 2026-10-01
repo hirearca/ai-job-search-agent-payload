@@ -1,0 +1,972 @@
+#!/usr/bin/env python3
+"""Capture and scan every surviving lead from a sweep, one complete file each.
+
+Part 1 of the job pipeline: the machine gets the postings and stores the actual
+job description. Nothing here judges fit and nothing here scores. It fetches,
+saves whole, and pulls out the handful of facts that decide whether a posting is
+worth a reading cycle.
+
+Replaces three scripts that each fetched the same page and kept a different
+slice of it: job-fit.py (whole body, no file), job-verify.py (still-live check
+plus requirements), job-enrich.py (band, seniority, authorization). One fetch,
+one file, everything kept.
+
+The one rule that matters here: **the description is saved untrimmed.** Every
+tailored package before today was built against a JD I had trimmed by hand,
+which meant a model decided what the job said before anybody read it. The file
+this writes is what the employer published. What matters in it is a later
+judgment, made against a complete record.
+
+A posting that cannot be fetched is not a drop. It goes to the unread list as
+work owing, because nothing has been decided about it. That distinction is the
+whole reason the Adzuna lane looked like sixteen rejections instead of one bug.
+
+The cheapest fetch is the one not made. Sources whose search API already hands
+back the whole description carry it through on the lead as `jdHtml`, and this
+script writes from that without a request. Never re-fetch a page for text the
+sweep already handed over.
+
+Usage:
+  python3 scripts/job-capture.py --from-daily 2026-08-14 --no-wake
+  job-capture.py --from-daily 2026-08-14 --detach the standard launch: hosts
+                                                  fetch in parallel inside one
+                                                  process, and the process is
+                                                  detached into its own session
+                                                  so a chat-session teardown
+                                                  cannot kill it
+  job-capture.py --from-daily 2026-08-14 --limit 20
+  job-capture.py --url <posting url>              one posting
+  job-capture.py --refresh                        re-fetch what is already saved
+
+Reads the sweep report at sweeps/sweep-<stamp>.json (the "jobs" and
+"verifyLocation" lists) and writes one capture file per requisition into
+postings/, plus a capture-<stamp>.json index. The buyer's agent runs this
+right after the sweep, then scores from the captures.
+"""
+import argparse
+import os
+import concurrent.futures
+import hashlib
+import itertools
+import html
+import json
+import pathlib
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+KIT = pathlib.Path(os.environ.get("JOB_SEARCH_KIT",
+                                     pathlib.Path(__file__).resolve().parents[1])).resolve()
+SWEEPS = KIT / "sweeps"
+POSTINGS = KIT / "postings"
+
+
+def _buyer_config():
+    try:
+        cfg = json.loads((KIT / "config.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
+_BUYER = _buyer_config()
+_REQ = _BUYER.get("requirements") or {}
+_CITIES = [c.strip() for c in (_REQ.get("cities") or _REQ.get("locations") or [])
+           if isinstance(c, str) and c.strip()]
+_COUNTRY_CODE = str(_BUYER.get("country") or "ca").strip().lower()
+_COUNTRY_NAMES = {"ca": "canada", "us": "united states", "uk": "united kingdom",
+                  "gb": "united kingdom", "au": "australia", "ie": "ireland",
+                  "de": "germany", "fr": "france", "nl": "netherlands",
+                  "in": "india", "sg": "singapore"}
+_COUNTRY_NAME = _COUNTRY_NAMES.get(_COUNTRY_CODE, _COUNTRY_CODE)
+
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+# Adzuna serves the ad body only to something that looks like a browser. A bare
+# User-Agent gets a 403 on the second request.
+HEADERS = {
+    "User-Agent": UA,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,"
+              "image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "en-CA,en;q=0.9",
+    "Accept-Encoding": "identity",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "same-origin",
+    "Sec-Fetch-User": "?1",
+}
+GUEST = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{}"
+ADZUNA_DETAILS = "https://www.adzuna.ca/details/{}"
+
+TRACKING_QUERY_KEYS = {
+    "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+    "trackingid", "ref", "refid", "source", "trk",
+}
+LINKEDIN_ID = re.compile(r"(?:jobs/view/(?:[^/?]*-)?|\bli[-:]?)(\d{7,})", re.I)
+ADZUNA_ID = re.compile(r"(?:adzuna[-:]|/(?:details|land/ad)/)(\d{7,})", re.I)
+
+# Seconds between two requests to the same host. Adzuna starts refusing at
+# anything near LinkedIn's pace; measured 2026-08-12, a burst of three got a 403
+# on the second and did not clear for about a minute, while one every twenty
+# seconds ran clean.
+PACE = {"adzuna.ca": 20.0, "www.adzuna.ca": 20.0}
+DEFAULT_PACE = 1.2
+_last_hit = {}
+
+# ------------------------------------------------------- standing kills
+# Two standing decisions, and only two. Everything else is left for the read,
+# because a filter that guesses is a filter that loses a good role silently.
+
+# Chartered and commercial banks, deliberately narrow. Insurers, asset managers
+# and fintechs stay in; the best-paying role found so far is a financial
+# services FP&A seat that is not a bank.
+BANK = re.compile(
+    r"\b(scotiabank|bank of nova scotia|cibc|canadian imperial bank|\brbc\b|"
+    r"royal bank of canada|\bbmo\b|bank of montreal|td bank|toronto[- ]dominion|"
+    # LinkedIn lists the employer as bare "TD". Safe because BANK is matched
+    # against company and title only, never the body.
+    r"\btd\b|"
+    r"national bank of canada|banque nationale|hsbc|citibank|citigroup|jpmorgan|"
+    r"j\.p\. morgan|wells fargo|goldman sachs|morgan stanley|barclays|"
+    r"desjardins|laurentian bank|eq bank|equitable bank|eqb inc|tangerine|"
+    r"simplii|canadian western bank|atb financial|credit union|caisse populaire"
+    r"|schedule i bank|chartered bank)\b", re.I)
+
+# An agency posting hides the employer, so the only tell is how it refers to the
+# client. Requires the client construction: a bare bank name in the body is a
+# customer reference. Tipalti was dropped once for "trusted by J.P. Morgan and
+# Visa", which is the opposite of a reason to drop it.
+CLIENT_IS_A_BANK = re.compile(
+    r"(our|the)\s+client[^.]{0,80}\b(bank|banking institution|schedule\s*i)\b|"
+    r"\b(a|one of)\s+(the\s+)?(canada|canadian|nation)[^.]{0,40}\b"
+    r"(bank|banking)\b[^.]{0,40}\b(client|our client)\b", re.I)
+
+# Employers the buyer refuses to apply to, from config.json "banned_employers".
+# The ban lives in the filter rather than in the skill notes because a note only
+# works if it is read, and the capture is meant to be runnable unattended.
+_BANNED = [b for b in (_BUYER.get("banned_employers") or [])
+           if isinstance(b, str) and b.strip()]
+BANNED = (re.compile("|".join(re.escape(b) for b in _BANNED), re.I)
+          if _BANNED else re.compile(r"(?!)"))
+
+HOME_AREA = re.compile("|".join(re.escape(c) for c in _CITIES), re.I) if _CITIES else re.compile(r"(?!)")
+REMOTE_HOME = re.compile(r"remote.{0,20}" + re.escape(_COUNTRY_NAME) + r"|" +
+                         re.escape(_COUNTRY_NAME) + r".{0,20}remote", re.I)
+
+# ----------------------------------------------------------------- the scan
+# Not a score and not a verdict. These pull the sentences a human would look for
+# first, so the deciding facts are on the page instead of buried in 900 words.
+MONEY = re.compile(r"(?:CA\s?\$|C\$|\$|USD|CAD)\s?\d{2,3}(?:[,\s]\d{3})(?:\.\d{2})?"
+                   r"(?:\s?(?:-|to|–|–|and)\s?(?:CA\s?\$|C\$|\$|USD|CAD)?"
+                   r"\s?\d{2,3}(?:[,\s]\d{3})(?:\.\d{2})?)?")
+AUTHORIZATION = re.compile(
+    r"\b(work\s+authoriz\w+|authorized to work|legally\s+(?:authorized|entitled|eligible)|"
+    r"eligible\s+to\s+work|work\s+permit|visa\s+sponsorship|sponsorship|"
+    r"permanent resident|security\s+clearance|reliability\s+status|"
+    r"enhanced\s+screening|criminal\s+record\s+check)\b", re.I)
+ONSITE = re.compile(r"\b(hybrid|on-?site|in-?office|remote|days? (?:a|per) week|"
+                    r"must\s+(?:be\s+(?:located|based)|reside|live)|relocat\w+)\b", re.I)
+YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:to\s*\d{1,2}\s*)?(?:or\s+more\s+)?year", re.I)
+CREDENTIAL = re.compile(r"\b(cpa|cma|cfa|mba|acca|cima|p\.?eng|pmp|cscp|cphr|"
+                        r"chartered\s+(?:accountant|financial\s+analyst))\b", re.I)
+TERM = re.compile(r"\b(contract|fixed[- ]term|maternity|parental leave|"
+                  r"\d{1,2}[- ]month|temporary|interim)\b", re.I)
+
+
+# Tags that end a line of thought. A JD is mostly bullets and short paragraphs,
+# and flattening it to one unbroken string is what made the scan quote 1,200
+# characters of requirements as a single "sentence".
+BLOCK = re.compile(r"</?(?:p|div|br|li|ul|ol|h[1-6]|tr|table|section|"
+                   r"blockquote|hr)\b[^>]*>", re.I)
+
+
+def strip_html(fragment):
+    """Tags out, entities resolved, block boundaries kept as newlines.
+
+    Unescaped first and then again. Greenhouse returns the description with its
+    tags entity-encoded, so stripping before unescaping found no tags to strip
+    and then unescaping handed back raw HTML as "plain text": every Greenhouse
+    posting captured on 2026-08-15 had `<li>` and `<div class=...>` sitting in
+    the body a tailoring cycle was supposed to read.
+
+    Block tags become newlines rather than spaces because the scan splits on
+    sentence boundaries, and a bullet list has none.
+    """
+    s = html.unescape(fragment)
+    for _ in range(2):
+        s = BLOCK.sub("\n", s)
+        s = re.sub(r"<[^>]+>", " ", s)
+        s = html.unescape(s)
+    s = re.sub(r"[ \t\r\f\v]+", " ", s)
+    s = re.sub(r" *\n[ \n]*", "\n", s)
+    return s.strip()
+
+
+def canonical_url(value):
+    """Normalize a posting URL for capture reuse without losing seat identity."""
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+    except ValueError:
+        return raw.lower().rstrip("/")
+    query = [
+        (key, val) for key, val in urllib.parse.parse_qsl(parsed.query)
+        if key.casefold() not in TRACKING_QUERY_KEYS and not key.casefold().startswith("utm_")
+    ]
+    path = parsed.path.rstrip("/") or "/"
+    return urllib.parse.urlunsplit((
+        parsed.scheme.lower(), parsed.netloc.lower(), path,
+        urllib.parse.urlencode(sorted(query)), "",
+    ))
+
+
+def source_identity_keys(*values):
+    keys = set()
+    for value in values:
+        raw = str(value or "")
+        keys.update(f"linkedin:{match}" for match in LINKEDIN_ID.findall(raw))
+        keys.update(f"adzuna:{match}" for match in ADZUNA_ID.findall(raw))
+    return keys
+
+
+def capture_frontmatter(path):
+    text = path.read_text(errors="replace")
+    match = re.match(r"^---\n(.*?)\n---", text, re.S)
+    fields = {}
+    if match:
+        for line in match.group(1).splitlines():
+            if ":" in line:
+                key, value = line.split(":", 1)
+                fields[key.strip()] = value.strip()
+    return fields
+
+
+def capture_identity_index(paths=None):
+    """Index existing complete captures by canonical URL, source ID and JD hash."""
+    index = {"url": {}, "source": {}, "hash": {}}
+    candidates = paths if paths is not None else sorted(POSTINGS.glob("*.md"))
+    for path in candidates:
+        try:
+            fields = capture_frontmatter(path)
+        except OSError:
+            continue
+        url = canonical_url(fields.get("url"))
+        digest = str(fields.get("jd_sha256") or "").strip().lower()
+        if url:
+            index["url"].setdefault(url, path)
+        if re.fullmatch(r"[0-9a-f]{64}", digest):
+            index["hash"].setdefault(digest, path)
+        for key in source_identity_keys(fields.get("url"), fields.get("source_job_id")):
+            index["source"].setdefault(key, path)
+    return index
+
+
+def matching_capture(job, index):
+    url = canonical_url(job.get("url"))
+    if url and url in index["url"]:
+        return index["url"][url]
+    source_ids = job.get("sourceIds") or []
+    if isinstance(source_ids, str):
+        source_ids = [source_ids]
+    values = [job.get("id"), job.get("url"), *source_ids]
+    for key in source_identity_keys(*values):
+        if key in index["source"]:
+            return index["source"][key]
+    return None
+
+
+def register_capture(path, index):
+    fields = capture_frontmatter(path)
+    url = canonical_url(fields.get("url"))
+    digest = str(fields.get("jd_sha256") or "").strip().lower()
+    if url:
+        index["url"].setdefault(url, path)
+    if re.fullmatch(r"[0-9a-f]{64}", digest):
+        index["hash"].setdefault(digest, path)
+    for key in source_identity_keys(fields.get("url"), fields.get("source_job_id")):
+        index["source"].setdefault(key, path)
+
+
+_pace_lock = threading.Lock()
+_host_locks = {}
+
+
+def _host_gate(host):
+    """One lock per host, created once, handed to every worker that wants it.
+
+    The pacing rule is per host and always was. What changed is that several
+    workers now run at once, so `_last_hit` is read and written concurrently and
+    the gap it enforces is only real if the check and the stamp happen together.
+    Without this, two workers both read "last hit was 20 seconds ago", both
+    decide they may go, and the 20 second gap silently becomes zero at exactly
+    the moment politeness matters most.
+
+    Holding the lock across the request, not just the bookkeeping, is the point.
+    It keeps each host strictly one-at-a-time and correctly spaced, which is the
+    behaviour that has kept us un-banned, while leaving different hosts free to
+    run in parallel. LinkedIn's wait no longer blocks Adzuna.
+    """
+    with _pace_lock:
+        return _host_locks.setdefault(host, threading.Lock())
+
+
+def fetch(url, tries=4):
+    """GET a page, pacing per host and retrying with backoff.
+
+    Everything, including the backoff, happens under the host's lock. Backing
+    off outside it would let the other workers queued on the same host keep
+    knocking while this one serves the penalty, which is precisely backwards:
+    a 429 or a 403 is the host telling all of us to slow down, not just the
+    worker unlucky enough to hear it. One bad URL delaying its own host's queue
+    by a couple of minutes is a cheap price. A ban is not.
+    """
+    host = urllib.parse.urlparse(url).netloc.lower()
+    gap = PACE.get(host, DEFAULT_PACE)
+    gate = _host_gate(host)
+    with gate:
+        for attempt in range(tries):
+            wait = gap - (time.monotonic() - _last_hit.get(host, -1e9))
+            if wait > 0:
+                time.sleep(wait)
+            _last_hit[host] = time.monotonic()
+            try:
+                return urllib.request.urlopen(
+                    urllib.request.Request(url, headers=HEADERS),
+                    timeout=30).read().decode("utf-8", "ignore")
+            except urllib.error.HTTPError as e:
+                # 404 means the ad is gone and no amount of waiting fixes it.
+                if e.code == 404 or attempt == tries - 1:
+                    raise
+                time.sleep(20 * (2 ** attempt))
+            except Exception:
+                if attempt == tries - 1:
+                    raise
+                time.sleep(5 * (2 ** attempt))
+
+
+def jd_text(url, carried=""):
+    """The whole posting body as plain text, by source.
+
+    Per-source, because a single generic parser sent an Adzuna ad id to
+    LinkedIn's job endpoint and got a 404 every time. Sixteen of the seventeen
+    "could not read posting" lines on 2026-08-11 were that bug, recorded as
+    rejections, which is why it went unnoticed for a lane's entire lifetime.
+
+    `carried` is the description the sweep already had. Himalayas, Ashby,
+    Greenhouse and Lever all hand back the full JD in the same call that finds
+    the lead, and then their posting pages refuse the fetcher: himalayas.app
+    403s everything and Ashby renders in JavaScript. Re-fetching a page whose
+    contents are already in hand is how the lane lost every role it found on
+    2026-08-14. Carried text wins outright; no request is made at all.
+    """
+    if carried and len(strip_html(carried)) > 400:
+        return strip_html(carried)
+    host = urllib.parse.urlparse(url).netloc.lower()
+
+    if "adzuna" in host:
+        # /land/ad/<id> is a redirect stub that refuses direct GETs; /details/
+        # is the readable page and takes the same id.
+        m = re.search(r"/(?:details|land/ad)/(\d+)", url) or re.search(r"(\d{8,})", url)
+        if not m:
+            raise ValueError(f"no adzuna id in {url}")
+        raw = fetch(ADZUNA_DETAILS.format(m.group(1)))
+        body = re.search(r'<section[^>]*class="[^"]*adp-body[^"]*"[^>]*>(.*?)</section>',
+                         raw, re.S)
+        if not body:
+            raise ValueError("adzuna page had no ad body")
+        return strip_html(body.group(1))
+
+    if "linkedin" in host:
+        m = re.search(r"/jobs/view/[^/?]*?(\d{8,})", url) or re.search(r"(\d{10})", url)
+        if not m:
+            raise ValueError(f"no job id in {url}")
+        raw = fetch(GUEST.format(m.group(1)))
+        body = re.search(
+            r'class="[^"]*show-more-less-html__markup[^"]*"[^>]*>(.*?)</div>', raw, re.S)
+        return strip_html(body.group(1) if body else raw)
+
+    raw = fetch(url)
+    for pat in (r'<div[^>]*class="[^"]*(?:job|posting)[-_]?(?:description|content)'
+                r'[^"]*"[^>]*>(.*?)</div>\s*</div>',
+                r'<section[^>]*class="[^"]*(?:job|posting)[^"]*"[^>]*>(.*?)</section>',
+                r'<main\b[^>]*>(.*?)</main>'):
+        m = re.search(pat, raw, re.S | re.I)
+        if m and len(strip_html(m.group(1))) > 400:
+            return strip_html(m.group(1))
+    txt = strip_html(re.sub(r"<(script|style)\b.*?</\1>", " ", raw, flags=re.S | re.I))
+    if len(txt) < 400:
+        raise ValueError("page had no readable body")
+    return txt
+
+
+def where(location, text):
+    """Describe the location rather than rule on it.
+
+    "elsewhere" is a flag for the read, not a rejection. The body is where a
+    posting says whether the seat is remote, and a bare "Ontario, Canada"
+    resolves either way often enough that a string test cannot decide it.
+    """
+    if _CITIES and HOME_AREA.search(location):
+        return "home-area"
+    if REMOTE_HOME.search(location):
+        return "remote-home"
+    if REMOTE_HOME.search(text[:6000]) or (_CITIES and HOME_AREA.search(text[:6000])):
+        return "body-says-remote-or-home"
+    return "elsewhere"
+
+
+def blocked(company, title, text):
+    """Standing blocks only. Everything else is left for the read.
+
+    A posting from a banned employer is not a near miss to be judged case by
+    case, it is a mistake, so it is blocked here rather than scored later.
+    """
+    who = f"{company} {title}"
+    if BANNED.search(who):
+        return "banned employer"
+    return None
+
+
+def sentences(text):
+    return [" ".join(s.split()) for s in re.split(r"(?<=[.!?;:])\s+|\n+", text)
+            if len(s.strip()) > 12]
+
+
+def scan(text):
+    """The deciding sentences, quoted whole, grouped by what they decide.
+
+    Quoted rather than summarised on purpose. A summary of a pay band is a
+    number somebody has to trust; the sentence is a number the buyer can negotiate
+    against, which is why the old scraper reading bands off LinkedIn's sidebar
+    was a real problem and not a cosmetic one.
+    """
+    found = {"pay": [], "authorization": [], "location and term": [],
+             "years and credentials": []}
+    for s in sentences(text):
+        if MONEY.search(s):
+            found["pay"].append(s)
+        if AUTHORIZATION.search(s):
+            found["authorization"].append(s)
+        if ONSITE.search(s) or TERM.search(s):
+            found["location and term"].append(s)
+        if YEARS.search(s) or CREDENTIAL.search(s):
+            found["years and credentials"].append(s)
+    # Six of anything is enough to decide with. More is a wall of text nobody
+    # reads, and the complete description is directly below it either way.
+    return {k: v[:6] for k, v in found.items() if v}
+
+
+def slugify(job):
+    """One file per requisition, not one file per job title.
+
+    The tail is a digest of the lead id, and it is not decoration. Company plus
+    title alone collided on 28 slugs across two sweeps and roughly fifty
+    postings overwrote each other silently. The one that made it visible:
+    Instacart posts its Eversight RevOps role as two requisitions, one Canadian
+    at CAD 140-147.5K and one American, identical company and title. The second
+    capture replaced the Canadian file with the American one, and the only
+    surviving trace was a changed URL in a header nobody re-reads.
+
+    Two sources carrying the same role now make two files. That is the honest
+    outcome: deduping seats is the ledger's job, and a filename that dedupes by
+    accident loses a real posting to save a byte.
+    """
+    key = job.get("id") or job.get("url") or ""
+    s = re.sub(r"[^a-z0-9]+", "-",
+               f"{job.get('company', '')} {job.get('title', '')}".lower()).strip("-")
+    s = s[:80].rstrip("-") or "posting"
+    return f"{s}-{hashlib.sha256(key.encode()).hexdigest()[:6]}"
+
+
+def write_posting(job, text, verdict, origin):
+    """One file per posting: the facts on top, the employer's own words below."""
+    slug = slugify(job)
+    path = POSTINGS / f"{slug}.md"
+    now = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d %H:%M %Z")
+    digest = hashlib.sha256(text.encode()).hexdigest()
+
+    head = [
+        "---",
+        f"company: {job.get('company', '')}",
+        f"title: {job.get('title', '')}",
+        f"url: {job.get('url', '')}",
+        f"source: {job.get('source', '')}",
+        f"posted: {job.get('posted', '')}",
+        f"location: {job.get('location', '')}",
+        f"location_verdict: {verdict}",
+        f"sweep_band: {job.get('bandText', '') or 'none published'}",
+        f"captured: {now}",
+        f"jd_sha256: {digest}",
+        f"jd_chars: {len(text)}",
+        f"jd_origin: {origin}",
+        "---",
+        "",
+        f"# {job.get('title', '')} at {job.get('company', '')}",
+        "",
+        "## Scan",
+        "",
+        "Sentences the employer wrote that decide whether this is worth a cycle.",
+        "Quoted, never summarised. Nothing below is a verdict.",
+        "",
+    ]
+    s = scan(text)
+    if s:
+        for section, lines in s.items():
+            head.append(f"### {section}")
+            head.append("")
+            for ln in lines:
+                head.append(f"- {ln}")
+            head.append("")
+    else:
+        head += ["Nothing matched. Read the description.", ""]
+
+    head += ["## Description, as published", "",
+             "Complete and untrimmed. Do not edit this section by hand.", "",
+             text, ""]
+    path.write_text("\n".join(head))
+    return path, digest
+
+
+def cached_posting_record(job, path):
+    """Project an existing complete posting into today's capture index.
+
+    A cached file is still a successfully collected JD. Counting it as skipped
+    without listing it in ``saved`` made downstream readers call it unread.
+    """
+    text = path.read_text()
+    if "## Description, as published" not in text:
+        raise ValueError("cached posting has no complete-description marker")
+    parts = text.split("---", 2)
+    if len(parts) < 3:
+        raise ValueError("cached posting has no frontmatter")
+    fields = {}
+    for line in parts[1].splitlines():
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        fields[key.strip()] = value.strip()
+    required = ("location_verdict", "jd_sha256", "jd_chars")
+    if any(not fields.get(key) for key in required):
+        raise ValueError("cached posting frontmatter is incomplete")
+    return {
+        "slug": path.stem,
+        "id": job.get("id", ""),
+        "company": job.get("company", ""),
+        "title": job.get("title", ""),
+        "url": job.get("url", ""),
+        "source": job.get("source", ""),
+        "sourceIds": job.get("sourceIds") or [],
+        "location_verdict": fields["location_verdict"],
+        "jd_sha256": fields["jd_sha256"],
+        "jd_chars": int(fields["jd_chars"]),
+        "jd_origin": f"cache:{fields.get('jd_origin') or 'unknown'}",
+        "file": str(path),
+    }
+
+
+
+
+def wake_me():
+    """No-op in the kit build.
+
+    The original fired a standing notifier on its author's machine. The
+    buyer's agent runs the capture itself and reads the capture index when it
+    finishes, so there is nothing to wake.
+    """
+    return
+
+
+def load_jobs(a):
+    if a.url:
+        return [{"url": a.url, "company": "", "title": "", "location": ""}]
+    for name in (f"daily-{a.from_daily}.json", f"sweep-{a.from_daily}.json"):
+        f = SWEEPS / name
+        if f.exists():
+            d = json.loads(f.read_text())
+            # job-sweep writes "jobs" and "verifyLocation"; job-daily writes
+            # "keep". Reading only "keep" and "leads" meant a sweep report
+            # loaded as zero leads and reported a clean run of nothing.
+            # verifyLocation is in on purpose: those are postings whose location
+            # string said neither Canada nor anywhere else, and the body is the
+            # only thing that can settle it. Capturing them is how they get
+            # resolved instead of quietly aging out.
+            jobs = (d.get("keep") or d.get("leads")
+                    or (d.get("jobs") or []) + (d.get("verifyLocation") or []))
+            if not jobs:
+                raise SystemExit(f"{f.name} held no leads in any known key")
+            return jobs
+    raise SystemExit(f"no sweep found for {a.from_daily} in {SWEEPS}")
+
+
+# A single posting's honest worst case is about four minutes: a 20 second
+# Adzuna gap, three retries backing off 20, 40 and 80 seconds, and up to three
+# 30 second socket timeouts underneath them. Ten minutes is that with room to
+# spare. Past ten minutes on one posting is not patience, it is a wedge.
+STALL_SECONDS = 600
+_beat = {"at": 0.0, "what": "not started"}
+
+
+def beat(what):
+    """Mark progress. Called once per lead, with the lead it is about to do."""
+    _beat["at"] = time.monotonic()
+    _beat["what"] = what
+
+
+def watchdog(write_index, no_wake):
+    """Ring the doorbell when the run stops making progress.
+
+    A crash exits, and the handler at the bottom of this file wakes on the way
+    out. A hang does not exit. The process sits on a wedged socket or a retry
+    that never returns, and from outside it looks exactly like a run being
+    polite to Adzuna: alive, quiet, holding a connection. Nobody gets told
+    anything, because nothing happened. That is the failure that costs a whole
+    afternoon, and it is the one the exit handler cannot see.
+
+    So progress gets timed instead of assumed. Every lead stamps `_beat`; this
+    watches the stamp and, when it goes stale, fires the same wake a finished
+    run fires. The wake carries no message and needs none. It is a doorbell.
+    The index file is the letter: status `stalled` and the lead it wedged on.
+
+    Fires once per stall, then stays quiet until the run actually moves again.
+    A hung run does not need telling twice, and a doorbell rung every ten
+    minutes is a doorbell nobody answers.
+
+    Daemon thread, so it can never be the reason the run stays open.
+    """
+    # Derived rather than fixed at 30s so that lowering STALL_SECONDS actually
+    # lowers the time to notice. A test that has to wait a full tick to observe
+    # a two second threshold is measuring the tick, not the threshold.
+    tick = max(1.0, min(30.0, STALL_SECONDS / 10))
+    fired_at = None
+    while True:
+        time.sleep(tick)
+        idle = time.monotonic() - _beat["at"]
+        if idle < STALL_SECONDS:
+            fired_at = None
+            # Progress on a clock, not on milestones. The index used to be
+            # rewritten every ten saves, so a stretch that skips and drops
+            # everything wrote nothing for ten minutes and the only honest
+            # answer to "where is it at" was "alive, no idea". Now the file is
+            # never more than one tick stale.
+            try:
+                write_index("running")
+            except Exception:
+                pass
+            continue
+        if fired_at == _beat["at"]:
+            continue
+        fired_at = _beat["at"]
+        print(f"\nSTALLED for {idle / 60:.0f}m on: {_beat['what']}", file=sys.stderr)
+        try:
+            write_index("stalled")
+        except Exception as e:
+            print(f"stall index write failed: {e}", file=sys.stderr)
+        if not no_wake:
+            wake_me()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--from-daily", help="sweep stamp, e.g. 2026-08-14")
+    ap.add_argument("--url", help="one posting")
+    ap.add_argument("--limit", type=int, default=0, help="stop after N fetches")
+    ap.add_argument("--refresh", action="store_true",
+                    help="re-fetch postings already captured")
+    ap.add_argument("--capture-all", action="store_true",
+                    help="capture every reachable JD; defer all fit/employer screening")
+    ap.add_argument("--no-wake", action="store_true",
+                    help="skip the completion wake (smoke tests, single URLs)")
+    ap.add_argument("--detach", action="store_true",
+                    help="relaunch in own session so chat teardown cannot kill it")
+    a = ap.parse_args()
+    if not (a.url or a.from_daily):
+        ap.error("need --from-daily or --url")
+
+    POSTINGS.mkdir(parents=True, exist_ok=True)
+
+    stamp = a.from_daily or "single"
+
+    # The standard launch. A capture started as a child of a live agent turn
+    # dies with that turn: three runs were SIGTERMed mid-flight on 2026-08-27
+    # alone, each leaving a stale "running" index. `start_new_session` puts the
+    # real run in its own process session, out of reach of the shell teardown,
+    # and this parent exits immediately. Everything else about the run is
+    # unchanged; hosts already fetch in parallel inside the one process.
+    if a.detach:
+        log = POSTINGS / f"capture-{stamp}.log"
+        argv = [sys.executable, str(pathlib.Path(__file__).resolve())] + \
+               [x for x in sys.argv[1:] if x != "--detach"]
+        with open(log, "ab") as lf:
+            p = subprocess.Popen(argv, cwd=str(KIT), stdout=lf, stderr=lf,
+                                 start_new_session=True)
+        print(f"detached pid {p.pid}\nindex {POSTINGS / f'capture-{stamp}.json'}"
+              f"\nlog {log}")
+        return 0
+
+    jobs = load_jobs(a)
+    identity_index = capture_identity_index()
+    identity_lock = threading.Lock()
+
+    index = POSTINGS / f"capture-{stamp}.json"
+    saved, unread, dropped, skipped = [], [], [], 0
+
+    def write_index(status):
+        """The index says whether the run finished, and is rewritten as it goes.
+
+        Both halves matter. The 2026-08-14 run was killed at 40 of 253 and left
+        an index from an earlier six-posting smoke test sitting on disk, which
+        read exactly like a completed run of six. A file that cannot say
+        "running" cannot be trusted to mean "done".
+        """
+        index.write_text(json.dumps(
+            {"status": status, "stamp": stamp, "leads": len(jobs),
+             "considered": len(saved) + len(unread) + len(dropped),
+             "at": datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d %H:%M %Z"),
+             # What it was doing and how long ago. On a `stalled` index this is
+             # the whole diagnosis; on a live one it is the difference between
+             # slow and wedged, which is not visible any other way.
+             "on": _beat["what"], "idleSeconds": round(time.monotonic() - _beat["at"]),
+             "saved": saved, "unread": unread, "dropped": dropped}, indent=1))
+
+    beat("loading")
+    threading.Thread(target=watchdog, args=(write_index, a.no_wake),
+                     daemon=True).start()
+    write_index("running")
+    # Decide what actually needs the network before opening any connections.
+    # Skipping is a filesystem check, and doing it up front means the worker
+    # pool is sized against real work instead of against a list that is mostly
+    # already on disk.
+    todo = []
+    for j in jobs:
+        cached_path = POSTINGS / f"{slugify(j)}.md"
+        if not cached_path.exists():
+            cached_path = matching_capture(j, identity_index)
+        if not a.refresh and cached_path is not None and cached_path.exists():
+            try:
+                saved.append(cached_posting_record(j, cached_path))
+                skipped += 1
+            except Exception as e:
+                # A malformed cache entry is not evidence that the job is
+                # unread. Re-fetch it through the normal bounded path.
+                print(
+                    f"cache invalid, refetching {j.get('url', '')}: "
+                    f"{type(e).__name__}: {e}",
+                    file=sys.stderr,
+                )
+                todo.append(j)
+        else:
+            todo.append(j)
+    if a.limit:
+        todo = todo[:a.limit]
+    write_index("running")
+
+    results_lock = threading.Lock()
+
+    def handle(j):
+        """One posting, start to finish, on a worker thread.
+
+        Everything here is either thread-local or taken under a lock. The two
+        shared things are the result lists and the file write, and the file
+        write is safe on its own because `slugify` gives each requisition its
+        own name: two workers cannot target the same path.
+        """
+        slug = slugify(j)
+        carried = j.get("jdHtml") or ""
+        try:
+            text = jd_text(j["url"], carried)
+        except Exception as e:
+            # Work owing, not a decision. Nothing has been ruled about this role.
+            with results_lock:
+                unread.append({**j, "jdHtml": "", "error": f"{type(e).__name__}: {e}"})
+            return
+        origin = "sweep-api" if carried and len(strip_html(carried)) > 400 else "fetched"
+        why = None if a.capture_all else blocked(
+            j.get("company", ""), j.get("title", ""), text
+        )
+        if why:
+            with results_lock:
+                dropped.append({**j, "jdHtml": "", "why": why})
+            return
+        verdict = where(j.get("location", ""), text)
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        target = POSTINGS / f"{slugify(j)}.md"
+        with identity_lock:
+            prior = identity_index["hash"].get(digest)
+            if prior is not None and not (a.refresh and prior == target):
+                row = cached_posting_record(j, prior)
+                row["jd_origin"] = "cache:jd-hash"
+                path = prior
+            else:
+                path, digest = write_posting(j, text, verdict, origin)
+                register_capture(path, identity_index)
+        with results_lock:
+            if prior is not None and not (a.refresh and prior == target):
+                saved.append(row)
+            else:
+                saved.append({"slug": slug, "company": j.get("company", ""),
+                              "id": j.get("id", ""),
+                              "title": j.get("title", ""), "url": j.get("url", ""),
+                              "source": j.get("source", ""),
+                              "sourceIds": j.get("sourceIds") or [],
+                              "location_verdict": verdict, "jd_sha256": digest,
+                              "jd_chars": len(text), "jd_origin": origin,
+                              "file": str(path)})
+
+    # Size and describe the pool against the network work only. A posting that
+    # arrived carrying its description resolves without a request, so counting
+    # its host would size the pool, and the printed claim, against work that
+    # does not exist.
+    def needs_net(j):
+        c = j.get("jdHtml") or ""
+        return not (c and len(strip_html(c)) > 400)
+
+    fetch_jobs = [j for j in todo if needs_net(j)]
+    hosts = {urllib.parse.urlparse(j.get("url", "")).netloc.lower()
+             for j in fetch_jobs}
+
+    # Deal the work out round-robin across hosts before submitting any of it.
+    # The sweep writes its report grouped by source, and a FIFO pool fed that
+    # order puts every worker onto the first source's lock while the slowest
+    # site sits idle: LinkedIn's 510 then Adzuna's 270, back to back, which is
+    # the same sum-not-max disease the pool was built to cure. Interleaved,
+    # Adzuna's 20 second metronome starts ticking at second zero and the whole
+    # run hides inside it.
+    by_host = {}
+    for j in todo:
+        by_host.setdefault(
+            urllib.parse.urlparse(j.get("url", "")).netloc.lower(), []).append(j)
+    todo = [j for round_ in itertools.zip_longest(*by_host.values())
+            for j in round_ if j is not None]
+
+    # One worker per fetching host, capped. A host is strictly serial by its
+    # own lock, so a tenth worker on a nine host run has nothing to do but wait
+    # for a lock that is already held. This makes no single site faster, and
+    # was never going to: Adzuna is one request every 20 seconds whether it
+    # runs alone or beside eight others. It removes the queueing between sites,
+    # nothing more.
+    workers = max(1, min(12, len(hosts)))
+    print(f"{len(fetch_jobs)} to fetch across {len(hosts)} sites, {workers} at "
+          f"a time ({len(todo) - len(fetch_jobs)} carried by the sweep, "
+          f"{skipped} already on disk)")
+
+    # No `with` block, on purpose. The context manager's exit refuses to return
+    # until every queued task has run, so a SIGTERM at minute ten of an 865
+    # lead run would sit draining several hundred fetches before the process
+    # was allowed to die, and the wake would announce the kill an hour after
+    # Measured before fixing: a 40 task pool killed mid-run
+    # completed all 40. On any exit, cancel everything still queued; only
+    # requests already on the wire get to finish.
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+    try:
+        futures = {pool.submit(handle, j): j for j in todo}
+        for fut in concurrent.futures.as_completed(futures):
+            j = futures[fut]
+            # The heartbeat is "some worker finished something", which is the
+            # right meaning for a pool: the run is wedged only when every
+            # worker is wedged. A per worker heartbeat would call a healthy run
+            # stalled the moment one slow host held its lock.
+            beat(f"{j.get('company', '?')} - {j.get('title', '?')} <{j.get('url', '')}>")
+            try:
+                fut.result()
+            except Exception as e:
+                with results_lock:
+                    unread.append({**j, "jdHtml": "",
+                                   "error": f"worker died: {type(e).__name__}: {e}"})
+    except BaseException:
+        pool.shutdown(wait=False, cancel_futures=True)
+        raise
+    pool.shutdown(wait=True)
+
+    write_index("complete")
+
+    print(f"{len(saved)} postings captured whole -> {POSTINGS}")
+    print(f"{skipped} already captured, {len(dropped)} dropped on standing rules, "
+          f"{len(unread)} unread")
+    by_origin = {}
+    for s in saved:
+        by_origin[s["jd_origin"]] = by_origin.get(s["jd_origin"], 0) + 1
+    if by_origin:
+        print("  origin: " + ", ".join(f"{k} {v}" for k, v in sorted(by_origin.items())))
+    for d in dropped:
+        print(f"  dropped: {d.get('company','?')} - {d.get('title','?')}: {d['why']}")
+    for u in unread[:15]:
+        print(f"  UNREAD: {u.get('company','?')} - {u.get('title','?')}: {u['error']}")
+    off = [s for s in saved if s["location_verdict"] == "elsewhere"]
+    if off:
+        print(f"  {len(off)} saved with an out-of-market location and no remote "
+              f"line in the body. Read them, do not assume.")
+    print("\nNothing here judged fit. That is the next step, and it is a read.")
+    # The last line of the run says it finished, in a shape that survives being
+    # read out of a log tail. The run itself must be detached (`nohup ... &
+    # disown`); a harness-tracked background job is torn down with the turn that
+    # started it, which killed this rebuild three times on 2026-08-14. Detached
+    # means nothing is watching, so the wake below is the only report there is.
+    print(f"\nCAPTURE DONE stamp={stamp} saved={len(saved)} unread={len(unread)} "
+          f"dropped={len(dropped)} skipped={skipped} index={index}")
+    return 0
+
+
+if __name__ == "__main__":
+    # The wake lives out here, not at the end of main(), because the run that
+    # most needs reporting is the one that fails. A wake fired on the last line
+    # of the happy path only ever announces success: a crash halfway through 253
+    # leads exits silently, and silence is indistinguishable from still working.
+    #
+    # It reads --no-wake off argv rather than the parsed args for the same
+    # reason. Anything that depends on main() getting far enough to hand back a
+    # value is unavailable in precisely the case this exists for.
+    #
+    # Ctrl-C is excluded: a run stopped by hand does not need to announce it.
+    # Nothing here can cover `kill -9`, a power cut, or the Mac sleeping. A
+    # process cannot report its own execution. That gap closes with a deadline
+    # outside the process or not at all.
+    # Being killed is a way to end, and until now it was the silent one. At
+    # 12:57 on 2026-08-15 this run was torn down with the shell that launched
+    # it, and said nothing: no traceback, no wake, an empty log and a stale
+    # index still reading "running". That is the exact hole flagged twenty
+    # minutes earlier, and it cost the whole run.
+    #
+    # Python does not unwind on a signal, it just stops, so the handler below
+    # turns the two catchable ones into an ordinary exception. The `finally`
+    # then does what it does for a crash: report and ring the doorbell.
+    #
+    # SIGTERM is a shell teardown or a plain `kill`. SIGHUP is the terminal
+    # going away, which is the normal fate of a detached run whose parent dies.
+    # SIGKILL stays uncoverable by design, along with a power cut and the Mac
+    # sleeping. Nothing in the process survives those, and pretending otherwise
+    # would be worse than the gap.
+    def _stopped(signum, frame):
+        raise SystemExit(f"killed by signal {signal.Signals(signum).name}")
+
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, _stopped)
+
+    code = 1
+    try:
+        code = main()
+    except KeyboardInterrupt:
+        raise
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else 1
+        if code:
+            print(f"capture exited early: {e}", file=sys.stderr)
+    except BaseException:
+        traceback.print_exc()
+    if code and "--no-wake" not in sys.argv:
+        print(f"capture failed with code {code}; waking anyway", file=sys.stderr)
+    if "--no-wake" not in sys.argv:
+        wake_me()
+    sys.exit(code)

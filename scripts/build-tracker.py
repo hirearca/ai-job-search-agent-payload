@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Build the buyer's tracker from canonical kit state. No separate source of truth.
+
+Reads:  job-search-kit/config.json
+        job-search-kit/applications/*/role.json   (buyer stage, score, salary, next step)
+        job-search-kit/applications/*/receipt.json (receipt state, optional)
+        job-search-kit/applications/*/outcome.json (outcome, optional)
+        job-search-kit/approvals.log              (recent decisions)
+
+Writes: job-search-kit/tracker.json  (machine state)
+        job-search-kit/tracker.html  (the buyer-facing tracker)
+
+Run every morning before the morning brief. The brief links the tracker;
+chat is where decisions happen, the tracker is the record.
+Buyer stages (references/pipeline-contract.json v2):
+New, Up Next, Applied, Interviewing, Decision, Withdrawn.
+"""
+import html
+import json
+import os
+import pathlib
+from datetime import date
+
+KIT = pathlib.Path(os.environ.get("JOB_SEARCH_KIT",
+                   pathlib.Path(__file__).resolve().parents[1])).resolve()
+APPS = KIT / "applications"
+
+STAGES = ["New", "Up Next", "Applied", "Interviewing", "Decision", "Withdrawn"]
+# Contract keys (pipeline-contract.json) map to the same stages; the agent
+# may write either the key or the display label. Anything unrecognized
+# keeps its raw value and is flagged, never silently reset.
+STAGE_KEYS = {"new": "New", "up_next": "Up Next", "applied": "Applied",
+              "interviewing": "Interviewing", "decision": "Decision",
+              "withdrawn": "Withdrawn"}
+
+BANDS = [(85, "strong fit"), (70, "good fit"), (55, "a stretch"),
+         (40, "more gap than fit"), (0, "not for you")]
+
+
+def band(score):
+    try:
+        s = float(score)
+    except (TypeError, ValueError):
+        return "not scored"
+    for floor, name in BANDS:
+        if s >= floor:
+            return name
+    return "not for you"
+
+
+def load_json(p):
+    try:
+        return json.loads(pathlib.Path(p).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def main():
+    cfg = load_json(KIT / "config.json")
+    buyer = cfg.get("name", "you")
+    roles = []
+    if APPS.is_dir():
+        for folder in sorted(APPS.iterdir()):
+            if not folder.is_dir():
+                continue
+            role = load_json(folder / "role.json")
+            if not role:
+                continue
+            stage = role.get("stage", "New")
+            stage = STAGE_KEYS.get(str(stage).strip().lower(), stage)
+            if stage not in STAGES:
+                stage = f"New (unrecognized stage: {role.get('stage')})"
+            receipt = load_json(folder / "receipt.json")
+            outcome = load_json(folder / "outcome.json")
+            roles.append({
+                "folder": folder.name,
+                "company": role.get("company", "?"),
+                "title": role.get("title", "?"),
+                "location": role.get("location", ""),
+                "stage": stage,
+                "fit": band(role.get("score")),
+                "salary": role.get("salary", ""),
+                "next_step": role.get("next_step", ""),
+                "apply_url": role.get("apply_url", ""),
+                "receipt": receipt.get("state", ""),
+                "outcome": outcome.get("result", ""),
+                "updated": role.get("updated", ""),
+            })
+    order = {s: i for i, s in enumerate(STAGES)}
+    roles.sort(key=lambda r: (order[r["stage"]], r["company"]))
+
+    counts = {s: sum(1 for r in roles if r["stage"] == s) for s in STAGES}
+    state = {"generated": date.today().isoformat(), "buyer": buyer,
+             "counts": counts, "roles": roles}
+    (KIT / "tracker.json").write_text(json.dumps(state, indent=1))
+
+    esc = html.escape
+    cards = []
+    for s in STAGES:
+        in_stage = [r for r in roles if r["stage"] == s]
+        if not in_stage and s not in ("New", "Up Next"):
+            continue
+        cards.append(f"<h2>{esc(s)} ({len(in_stage)})</h2>")
+        if not in_stage:
+            cards.append("<p class='quiet'>Nothing here right now.</p>")
+        for r in in_stage:
+            line = (f"<div class='card'><b>{esc(r['title'])}</b> — "
+                    f"{esc(r['company'])}"
+                    + (f" · {esc(r['location'])}" if r["location"] else "")
+                    + f"<br><span class='fit'>{esc(r['fit'])}</span>"
+                    + (f" · {esc(r['salary'])}" if r["salary"] else ""))
+            if r["receipt"]:
+                line += f"<br>Receipt: {esc(r['receipt'])}"
+            if r["outcome"]:
+                line += f"<br>Outcome: {esc(r['outcome'])}"
+            if r["next_step"]:
+                line += f"<br>Next step: {esc(r['next_step'])}"
+            if r["apply_url"]:
+                line += (f"<br><a href='{esc(r['apply_url'])}'>"
+                         f"Open application</a>")
+            cards.append(line + "</div>")
+
+    page = f"""<!doctype html><html><head><meta charset="utf-8">
+<title>Job tracker — {esc(buyer)}</title>
+<style>body{{font-family:sans-serif;max-width:640px;margin:2em auto;padding:0 1em}}
+.card{{border:1px solid #ddd;border-radius:8px;padding:0.8em;margin:0.6em 0}}
+.fit{{color:#2a7}} .quiet{{color:#888}}</style></head><body>
+<h1>Job tracker</h1>
+<p class="quiet">Updated {state['generated']} · counts: """ + \
+        ", ".join(f"{s}: {counts[s]}" for s in STAGES if counts[s]) + \
+        "</p>\n" + "\n".join(cards) + "</body></html>"
+    (KIT / "tracker.html").write_text(page)
+    print(f"tracker: {len(roles)} roles, " +
+          ", ".join(f"{s} {counts[s]}" for s in STAGES if counts[s]))
+
+
+if __name__ == "__main__":
+    main()

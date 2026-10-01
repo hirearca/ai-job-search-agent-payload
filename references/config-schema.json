@@ -1,0 +1,166 @@
+{
+  "$schema": "config-schema",
+  "description": "Canonical buyer config. The installer writes this; skills read it. Never invent new top-level fields; propose additions in the skill that needs them.",
+  "fields": {
+    "auto_apply": {
+      "default": false,
+      "note": "Default off. Approval of a role authorizes tailoring only; submission needs the buyer's yes on the staged resume package",
+      "required": true,
+      "type": "boolean"
+    },
+    "banned_employers": {
+      "items": "string",
+      "note": "Current/former employers excluded from sourcing",
+      "required": false,
+      "type": "array"
+    },
+    "brief_times": {
+      "properties": {
+        "evening": {
+          "example": "18:00",
+          "note": "24h local time",
+          "type": "string"
+        },
+        "morning": {
+          "example": "08:00",
+          "note": "24h local time",
+          "type": "string"
+        }
+      },
+      "required": true,
+      "type": "object"
+    },
+    "country": {
+      "example": "CA",
+      "note": "ISO country code; drives which job boards are checked",
+      "required": true,
+      "type": "string"
+    },
+    "email": {
+      "example": "daniel.jobs@gmail.com",
+      "note": "The dedicated job-search inbox address. Never a password; auth lives in the buyer's connected account",
+      "required": false,
+      "type": "string"
+    },
+    "name": {
+      "example": "Daniel Okafor",
+      "required": true,
+      "type": "string"
+    },
+    "requirements": {
+      "properties": {
+        "benefits": {
+          "items": "string",
+          "type": "array"
+        },
+        "cities": {
+          "example": [
+            "Toronto"
+          ],
+          "items": "string",
+          "type": "array"
+        },
+        "deal_breakers": {
+          "example": [
+            "audit roles",
+            "public accounting"
+          ],
+          "items": "string",
+          "type": "array"
+        },
+        "pay_floor": {
+          "example": "CA$130,000 base",
+          "note": "Minimum acceptable base, buyer-stated",
+          "type": "string"
+        },
+        "relocation": {
+          "example": false,
+          "type": "boolean"
+        },
+        "work_modes": {
+          "example": [
+            "hybrid",
+            "onsite"
+          ],
+          "items": "string",
+          "note": "Subset of remote/hybrid/onsite",
+          "type": "array"
+        }
+      },
+      "required": false,
+      "type": "object"
+    },
+    "timezone": {
+      "example": "America/Toronto",
+      "note": "IANA zone; anchors brief times and interview logistics",
+      "required": true,
+      "type": "string"
+    },
+    "universe_titles": {
+      "items": "string",
+      "note": "Written by the strategy skill; the real scan queries",
+      "required": false,
+      "type": "array"
+    },
+    "phone": {
+      "type": "string",
+      "required": false,
+      "example": "+14165550132",
+      "note": "Resume contact line and application forms"
+    },
+    "target_titles": {
+      "type": "array",
+      "items": "string",
+      "required": false,
+      "note": "The five buyer-approved target titles, written by the strategy skill"
+    },
+    "title_policy": {
+      "type": "object",
+      "required": false,
+      "note": "Buyer-specific title filters written by the strategy skill: in_patterns, out_patterns, levels. Drives job-sweep.py title filtering",
+      "properties": {
+        "in_patterns": {
+          "type": "array",
+          "items": "string",
+          "note": "Word-boundary regex fragments for the buyer's field"
+        },
+        "out_patterns": {
+          "type": "array",
+          "items": "string",
+          "note": "Excluded professions, named by the buyer"
+        },
+        "levels": {
+          "type": "array",
+          "items": "string",
+          "note": "Target seniority words (e.g. coordinator, manager)"
+        }
+      }
+    },
+    "pagesize": {
+      "type": "string",
+      "required": false,
+      "default": "Letter",
+      "note": "Resume PDF page size: Letter or A4"
+    },
+    "paused": {
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "note": "Buyer pause switch. When true, sweeps and briefs pause; approvals and interviews continue"
+    },
+    "sources": {
+      "type": "object",
+      "required": false,
+      "default": {},
+      "properties": {
+        "remotive_category": {
+          "type": "string",
+          "required": false,
+          "default": "",
+          "example": "software-dev",
+          "note": "Optional Remotive API category for the remote-jobs lane. Empty means all remote jobs, no category filter."
+        }
+      }
+    }
+  }
+}

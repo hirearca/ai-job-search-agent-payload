@@ -1,0 +1,145 @@
+{
+ "contract_version": 2,
+ "provenance": "Buyer-kit contract. One buyer-visible pipeline on the tracker (New -> Up Next -> Applied -> Interviewing -> Decision); the resume package build runs on a separate internal machine and a role reaches Up Next only when its package is staged at ready. Nothing submits before the package is staged: the old review_pending -> applied shortcut is removed. Adapted from the production career pipeline contract.",
+ "tracker_stages": {
+  "new": {
+   "label": "New"
+  },
+  "up_next": {
+   "label": "Up Next",
+   "meaning": "Approved and tailored, ready for the application step."
+  },
+  "applied": {
+   "label": "Applied"
+  },
+  "interviewing": {
+   "label": "Interviewing"
+  },
+  "decision": {
+   "label": "Decision",
+   "terminal": true
+  },
+  "withdrawn": {
+   "label": "Withdrawn",
+   "terminal": true
+  }
+ },
+ "tracker_transitions": {
+  "new": [
+   "up_next",
+   "withdrawn"
+  ],
+  "up_next": [
+   "applied",
+   "withdrawn"
+  ],
+  "applied": [
+   "interviewing",
+   "decision",
+   "withdrawn"
+  ],
+  "interviewing": [
+   "decision",
+   "withdrawn"
+  ],
+  "decision": [],
+  "withdrawn": []
+ },
+ "build_states": {
+  "captured": {
+   "label": "JD captured"
+  },
+  "banked": {
+   "label": "Evidence checked"
+  },
+  "drafted": {
+   "label": "Resume drafted"
+  },
+  "rendered": {
+   "label": "PDF rendered"
+  },
+  "review_pending": {
+   "label": "Awaiting review"
+  },
+  "ready": {
+   "label": "Package staged"
+  }
+ },
+ "build_transitions": {
+  "captured": [
+   "banked"
+  ],
+  "banked": [
+   "drafted"
+  ],
+  "drafted": [
+   "rendered"
+  ],
+  "rendered": [
+   "review_pending"
+  ],
+  "review_pending": [
+   "ready"
+  ],
+  "ready": []
+ },
+ "execution_stop": "ready (package staged, role moves to Up Next). Submission never happens without the buyer seeing the final tailored resume and saying yes to that package: when auto_apply is true the agent submits after the package approval, when false the buyer submits themselves",
+ "auto_apply": {
+  "default": false,
+  "mutable": "the buyer flips it anytime by saying so; stored in config.json",
+  "rule": "no role is ever touched without the buyer's approval of that role; no submission ever happens without the buyer's approval of the staged tailored-resume package",
+  "trigger": "the buyer's explicit approval of the staged package (the tailored resume they just reviewed)"
+ },
+ "buyer_fit_decisions": [
+  "apply",
+  "decline"
+ ],
+ "agent_fit_decisions": [
+  "build",
+  "close"
+ ],
+ "blocked_external_actions": [
+  "email",
+  "publish",
+  "purchase"
+ ],
+ "conditional_external_actions": {
+  "apply": "allowed only after the buyer approved the staged tailored-resume package; every submission logged in approvals.log",
+  "send": "allowed only for buyer-approved application communications; every send logged in approvals.log",
+  "submit": "allowed only after the buyer approved the staged tailored-resume package; every submission logged in approvals.log",
+  "upload": "allowed only as part of a buyer-approved application (resume upload); every upload logged in approvals.log"
+ },
+ "operator_route": "new_to_applied",
+ "operator_route_final_state": "applied",
+ "identity_precedence": [
+  "employer_req_id",
+  "canonical_ats_url",
+  "normalized_source_url"
+ ],
+ "never_merge_on": [
+  "company",
+  "title"
+ ],
+ "needs_attention": [
+  "broken or missing direct employer link",
+  "application requires account creation the buyer has not approved",
+  "application questions unanswerable from the verified career profile",
+  "attestations, legal declarations, or uploads the agent cannot complete honestly",
+  "CAPTCHA or bot challenge the agent cannot pass"
+ ],
+ "max_resume_batch": 10,
+ "models": {
+  "buyer_agent_operations": [
+   "evidence_bank_judgment",
+   "resume_wording"
+  ],
+  "buyer_agent_scope": [
+   "evidence_bank_judgment",
+   "resume_wording"
+  ],
+  "deterministic_gates": [
+   "bank_gate.validate_bank",
+   "bank_gate.validate_wording"
+  ]
+ }
+}

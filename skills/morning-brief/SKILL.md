@@ -1,0 +1,90 @@
+---
+name: morning-brief
+version: "1.2.0"
+description: "The daily morning brief. Delivers the ranked role list as swipeable role cards, collects the buyer's apply/decline decisions, escalates backlogs, and moves approved roles into the application queue."
+---
+
+# Morning Brief
+
+Run every morning after the sourcing scan. This is the buyer's main daily touchpoint. Keep it to about 20 minutes of their time. Voice follows `references/buyer-voice.md`: plain words, no system internals.
+
+## The brief
+
+If `paused` is true in `config.json`, the search is paused: skip the sourcing scan and the role cards, say so in one line ("Your search is paused. Interviews and applications already in motion continue."), and run only the overnight inbox report below.
+
+Open with a short motivational note, then the facts:
+
+- How many new roles were found in the last 24 hours.
+- How many carried over from prior days still awaiting a decision.
+- A link to the hub.
+
+### Overnight inbox
+
+Before the role cards, report the inbox-watch triage of everything
+that arrived overnight (Inbox and Sent), in this order:
+
+1. **Interview invites** first, each with who, what role, what they
+   are asking for, and your drafted reply ready for their yes.
+2. **Application confirmations**: filed, one line ("3 applications
+   confirmed overnight").
+3. **Rejections**: logged, one line, no editorializing.
+4. **Recruiter outreach**: one-line summary each with a suggested
+   reply for their approval.
+
+If the inbox was quiet overnight, say so in one line and move on.
+
+Then present the **role cards**, one per role on the ranked list, highest fit first, with the suggested cutoff line visible.
+
+## Each role card shows
+
+- Title, company, location, posting date.
+- The fit band and verdict in buyer words (strong fit, good fit, a stretch, more gap than fit, not for you). The exact score lives only in the hub's expandable "Why this score" breakdown, never on the card.
+- **Why they fit**: 2-3 lines tying the role's core requirements to specific evidence from their profile. Concrete, no fluff.
+- The honest gap, if any: what they do not have, stated plainly.
+- **Apply** and **Decline** controls. Swiping through the cards is the decision: apply keeps it, decline drops it.
+
+Roles the buyer declines move to Withdrawn and leave the list. Roles they approve move from New to Up Next and enter the application queue: each approved role gets a tailored resume shown to the buyer for package approval; with auto-apply on it is then submitted and receipt-verified, with auto-apply off (the default) the buyer submits the staged package themselves. Use the message templates in `references/buyer-messages.md` for approval and decline wording.
+
+## When they decline: ask why
+
+A decline without a reason is a wasted signal. When the buyer swipes decline on a role, ask why with one-tap chips: **pay**, **work mode**, **company**, **title fit**, **location**, **other**, plus optional free text if they want to say more. Skipping is allowed: the decline is still recorded either way. Never badger; one ask, then move on.
+
+Write every decline to `job-search-kit/declines.json`, one entry per decline:
+
+```json
+{"employer": "Acme Corp", "title_keywords": ["financial", "analyst"], "reason": "pay", "date": "2026-09-30"}
+```
+
+- `employer`: the company name as shown on the card.
+- `title_keywords`: 2-4 lowercase keywords from the role title.
+- `reason`: the chip they tapped (or "skipped"), plus their free text appended when given.
+- `date`: the day of the decline.
+
+The file is buyer data: updates never touch it. The sourcing scan reads it back so repeated patterns (same employer, same title shape, same reason) stop resurfacing.
+
+## Close the gap
+
+After the role cards, check `gaps.md` in the kit folder (the resume-finisher skill's gap ledger). If any gaps are outstanding, take up to 2, easiest ask first:
+
+```
+python3 scripts/lib/finisher.py brief-questions gaps.md
+```
+
+Present them as a 30-second task, plain words, no machinery: one question at a time, the multiple-choice options as one-tap answers where the ledger recorded them. Frame it as resume fuel, not homework ("One quick one while you're here: this would sharpen your resume for the controller roles"). A buyer answer files a new proof through the career-kb skill and re-runs the finisher on the affected lines; mark the gap asked the moment it appears in the brief so it is not repeated tomorrow unanswered.
+
+Do not nag: if no gaps are outstanding, omit this block silently. Never more than 2 questions in one brief. If the ledger is full (10 outstanding), say so once in one line instead of adding pressure ("Your resume question list is full; answering one clears room for the next").
+
+## Backlog nudges
+
+Unreviewed roles carry over to the next day. If the backlog grows, escalate:
+
+1. Day 2 unreviewed: a gentle reminder in the brief ("12 roles still waiting on your call").
+2. Day 4 unreviewed: a firmer nudge with the count and the oldest waiting role named.
+3. Day 7 unreviewed: ask directly whether they want to hand over the decisions: offer **"make the decision for me"** (the agent approves everything above the suggested line) or **"give me more time"** (the backlog keeps carrying). Their choice, recorded. Use the "Backlog re-engagement nudge" template in `references/buyer-messages.md` for the wording.
+
+Never auto-approve roles the buyer has not decided on. The "make the decision for me" option is the only path to agent-led approvals, and only when they explicitly pick it. Delegated role approval still requires the buyer's yes on each staged resume package before any submission: the second yes is never delegated.
+
+## State changes
+
+- `new` -> `up_next` when the buyer swipes apply (or picks "make the decision for me").
+- `new` -> `withdrawn` when the buyer swipes decline.

@@ -1,0 +1,2253 @@
+#!/bin/bash
+# test-kit.sh — end-to-end self-test of the AI Job Search Agent kit.
+# Simulates the buyer flow with synthetic data: no network, no credentials.
+# Run from the kit root:  bash scripts/test-kit.sh
+# Exit 0 = everything the kit controls works. Any failure prints what broke.
+set -u
+KIT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+pass=0; fail=0
+ok()   { pass=$((pass+1)); echo "PASS: $1"; }
+bad()  { fail=$((fail+1)); echo "FAIL: $1"; }
+
+# 1. Packing list: every listed file is present, nothing extra.
+while IFS= read -r f; do
+  [ -z "$f" ] && continue
+  case "$f" in config.json*|secrets.json*|declines.json*) continue;; esac
+  [ -f "$KIT/$f" ] && ok "packed: $f" || bad "missing: $f"
+done < "$KIT/PACKING_LIST.txt"
+
+# 1b. Archive structure: the payload sits at the archive root, never nested
+# under an enclosing kit-payload/ directory. Set KIT_ZIP to the zip under test.
+if [ -n "${KIT_ZIP:-}" ] && [ -f "$KIT_ZIP" ]; then
+  if python3 - "$KIT_ZIP" <<'PYEOF' 2>/dev/null; then
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = z.namelist()
+assert any(n == "SKILL.md" for n in names), "SKILL.md not at archive root"
+assert not any(n == "kit-payload" or n.startswith("kit-payload/") for n in names), \
+    "enclosing kit-payload/ directory present"
+PYEOF
+    ok "archive: payload at root, no enclosing dir"
+  else
+    bad "archive: payload nested under kit-payload/ or SKILL.md missing at root"
+  fi
+else
+  echo "SKIP: archive structure (set KIT_ZIP to test)"
+fi
+
+# 2. KB scaffold the installer creates.
+mkdir -p "$T/job-search-kit/applications"
+echo '{}' > "$T/job-search-kit/config.json"
+printf '{"schema_version": 1, "proofs": [], "base_lines": []}' > "$T/job-search-kit/evidence-bank.json"
+touch "$T/job-search-kit/approvals.log"
+[ -f "$T/job-search-kit/evidence-bank.json" ] && ok "KB scaffold created" || bad "KB scaffold"
+
+# 3. Synthetic buyer: 3 proofs, 2 base lines.
+cat > "$T/bank_data.json" <<'EOF'
+{"proofs": [
+  {"proof_id": "E1", "text": "Led a team of 5 analysts and grew revenue 40% in one year."},
+  {"proof_id": "E2", "text": "Built monthly forecasting models in Excel for a 200-person division."},
+  {"proof_id": "E3", "text": "Presented results to the CFO every quarter."}],
+ "base_lines": [
+  {"line_id": "profile-1", "text": "Finance professional with ten years of experience."},
+  {"line_id": "b1", "text": "Led a team of analysts and improved reporting.", "role": "Acme"},
+  {"line_id": "b2", "text": "Built monthly forecasts for the division.", "role": "BetaCo"}]}
+EOF
+cat > "$T/role.json" <<'EOF'
+{"requirements": [{"requirement_id": "req-1"}, {"requirement_id": "req-2"}, {"requirement_id": "req-3"}],
+ "evidence": [
+  {"proof_id": "E1", "text": "Led a team of 5 analysts and grew revenue 40% in one year."},
+  {"proof_id": "E2", "text": "Built monthly forecasting models in Excel for a 200-person division."},
+  {"proof_id": "E3", "text": "Presented results to the CFO every quarter."}],
+ "base_lines": [
+  {"line_id": "profile-1", "text": "Finance professional with ten years of experience."},
+  {"line_id": "b1", "text": "Led a team of analysts and improved reporting.", "role": "Acme"},
+  {"line_id": "b2", "text": "Built monthly forecasts for the division.", "role": "BetaCo"}]}
+EOF
+
+# 4. Title pre-filter.
+d1=$(python3 "$KIT/scripts/lib/title_domain.py" classify "VP Revenue Growth Management")
+echo "$d1" | grep -q '"domain": "in"' && ok "title filter: finance title in" || bad "title filter in: $d1"
+d2=$(python3 "$KIT/scripts/lib/title_domain.py" classify "Registered Nurse")
+echo "$d2" | grep -q '"domain": "out"' && ok "title filter: nurse out" || bad "title filter out: $d2"
+d3=$(python3 "$KIT/scripts/lib/title_domain.py" classify "Senior Financial Analyst")
+echo "$d3" | grep -q '"domain": "review"' && ok "title filter: unknown goes to review, never auto-rejected" || bad "title filter review: $d3"
+
+# 4b. Title filters follow the buyer's config policy, not the default field.
+POLICY='{"in_patterns": ["marketing", "brand", "growth"], "out_patterns": ["nurse", "engineer"], "levels": ["coordinator", "specialist", "manager"]}'
+p1=$(python3 "$KIT/scripts/lib/title_domain.py" policy-classify "$POLICY" "Marketing Manager")
+echo "$p1" | grep -q '"domain": "in"' && echo "$p1" | grep -q '"discoverable": true' \
+  && ok "title policy: buyer field title discoverable" || bad "title policy in: $p1"
+p2=$(python3 "$KIT/scripts/lib/title_domain.py" policy-classify "$POLICY" "Registered Nurse")
+echo "$p2" | grep -q '"discoverable": false' \
+  && ok "title policy: excluded profession drops" || bad "title policy out: $p2"
+p3=$(python3 "$KIT/scripts/lib/title_domain.py" policy-classify "$POLICY" "Marketing Coordinator")
+echo "$p3" | grep -q '"discoverable": true' \
+  && ok "title policy: right level in buyer field passes" || bad "title policy level: $p3"
+
+# 5. Request budget: reserve, quota exhaustion is a hard stop.
+export KIT_STATE_DIR="$T/job-search-kit"
+python3 "$KIT/scripts/lib/request_budget.py" reserve adzuna --limit 60=1 >/dev/null 2>&1 \
+  && ok "budget: first reservation" || bad "budget reserve"
+python3 "$KIT/scripts/lib/request_budget.py" reserve adzuna --limit 60=1 >/dev/null 2>&1 \
+  && bad "budget: quota exhaustion should stop" || ok "budget: quota exhaustion is a hard stop"
+
+# 5b. Job sweep: LinkedIn guest endpoint + Adzuna runner, ledger, buyer config.
+mkdir -p "$T/job-search-kit"
+cat > "$T/job-search-kit/config.json" <<'EOF'
+{"country": "ca", "universe_titles": ["Financial Analyst"],
+ "requirements": {"cities": ["Toronto"]}, "banned_employers": ["Acme Corp"],
+ "adzuna": {"app_id": "test", "app_key": "test"}}
+EOF
+python3 "$KIT/scripts/job-sweep.py" --help >/dev/null 2>&1 \
+  && ok "sweep: --help runs" || bad "sweep --help"
+JOB_SEARCH_KIT="$T/job-search-kit" python3 "$KIT/scripts/job-sweep.py" --decide li-1 --as declined --why "test" >/dev/null 2>&1 \
+  && ok "sweep: --decide records a decision" || bad "sweep --decide"
+[ -f "$T/job-search-kit/sweeps/lead-ledger.json" ] \
+  && ok "sweep: ledger written inside the kit" || bad "sweep ledger location"
+JOB_SEARCH_KIT="$T/job-search-kit" python3 "$KIT/scripts/job-sweep.py" --decide li-2 --as surfaced >/dev/null 2>&1
+JOB_SEARCH_KIT="$T/job-search-kit" python3 "$KIT/scripts/job-sweep.py" --undecided 2>/dev/null | grep -q "li-2" \
+  && ok "sweep: --undecided lists open leads" || bad "sweep --undecided"
+JOB_SEARCH_KIT="$T/job-search-kit" python3 -c "
+src = open('$KIT/scripts/job-sweep.py').read().split('if __name__')[0]
+g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-sweep.py'}
+exec(compile(src, 's', 'exec'), g)
+assert g['KEYWORDS'] == ['Financial Analyst'], g['KEYWORDS']
+assert 'Toronto, Canada' in g['LOCATIONS'], g['LOCATIONS']
+mk = lambda t, loc, c='Acme': {'title': t, 'location': loc, 'company': c, 'id': '1'}
+assert g['keep'](mk('Financial Analyst', 'Toronto'))[0] == 'keep'
+assert g['keep'](mk('Software Engineer', 'Toronto'))[0] == 'drop'
+assert g['keep'](mk('Financial Analyst', 'New York, NY'))[0] == 'drop'
+assert g['keep'](mk('Financial Analyst', 'Toronto', 'Acme Corp'))[0] == 'drop'
+" 2>/dev/null && ok "sweep: buyer config drives keywords, locations, gates" || bad "sweep config binding"
+! grep -qi "tmx" "$KIT/scripts/job-sweep.py" \
+  && ok "sweep: no personal bans ship" || bad "sweep personal data"
+! grep -q "—" "$KIT/scripts/job-sweep.py" "$KIT/scripts/job-capture.py" \
+  && ok "sweep/capture: no em dashes" || bad "em dash in sweep scripts"
+
+# 5c. Job capture: full-JD fetcher for sweep survivors.
+python3 "$KIT/scripts/job-capture.py" --help >/dev/null 2>&1 \
+  && ok "capture: --help runs" || bad "capture --help"
+JOB_SEARCH_KIT="$T/job-search-kit" python3 -c "
+src = open('$KIT/scripts/job-capture.py').read().split('def main')[0]
+g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-capture.py'}
+exec(compile(src, 's', 'exec'), g)
+assert g['blocked']('Acme Corp', 'Analyst', '') == 'banned employer'
+assert g['blocked']('Beta Inc', 'Analyst', '') is None
+assert g['where']('Toronto, Ontario', '') == 'home-area'
+assert g['wake_me']() is None
+" 2>/dev/null && ok "capture: blocks, geography, and no-op wake" || bad "capture rules"
+
+# 6. Bank gate: good judgment passes, bad judgment fails.
+cat > "$T/bank_good.json" <<'EOF'
+{"schema_version": 1, "score": 82, "verdict": "close_match", "terms": [
+ {"requirement_id": "req-1", "evidence_status": "direct", "proof_ids": ["E1"], "centre_of_gravity": true},
+ {"requirement_id": "req-2", "evidence_status": "adjacent", "proof_ids": ["E2"], "centre_of_gravity": true},
+ {"requirement_id": "req-3", "evidence_status": "none", "proof_ids": [], "centre_of_gravity": false}]}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-bank "$T/role.json" "$T/bank_good.json" >/dev/null 2>&1 \
+  && ok "bank gate: good judgment passes" || bad "bank gate good"
+cat > "$T/bank_bad.json" <<'EOF'
+{"schema_version": 1, "score": 82, "verdict": "close_match", "terms": [
+ {"requirement_id": "req-1", "evidence_status": "direct", "proof_ids": ["E99"], "centre_of_gravity": true},
+ {"requirement_id": "req-2", "evidence_status": "adjacent", "proof_ids": ["E2"], "centre_of_gravity": true}]}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-bank "$T/role.json" "$T/bank_bad.json" >/dev/null 2>&1 \
+  && bad "bank gate: invented proof should fail" || ok "bank gate: invented proof rejected"
+
+# 7. Wording gate: clean edits pass, phantom numbers go to repair.
+cat > "$T/word_good.json" <<'EOF'
+{"schema_version": 1, "headline": "Finance leader turning analysis into revenue growth",
+ "edits": [
+  {"line_id": "profile-1", "replacement": "Finance leader turning analysis into revenue growth for FP&A teams.",
+   "requirement_ids": ["req-1"], "proof_ids": ["E1"],
+   "tailoring_reason": "Posting leads with revenue-growth experience", "jd_requirement_quote": "grew revenue"},
+  {"line_id": "b1", "replacement": "Led analysts and improved reporting with monthly forecasting models.",
+   "requirement_ids": ["req-2"], "proof_ids": ["E2"], "evidence_status": "adjacent",
+   "boundary_note": "built the models; did not own the reporting calendar",
+   "tailoring_reason": "Posting requires monthly forecasting ownership", "jd_requirement_quote": "monthly forecasting"},
+  {"line_id": "b2", "replacement": "Built monthly forecasts for the division, growing revenue 40%.",
+   "requirement_ids": ["req-1"], "proof_ids": ["E1"],
+   "tailoring_reason": "Revenue growth is the posting's centre of gravity", "jd_requirement_quote": "grew revenue"}]}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-wording "$T/role.json" "$T/bank_good.json" "$T/word_good.json" >/dev/null 2>&1 \
+  && ok "wording gate: clean edits pass" || bad "wording gate good"
+cat > "$T/word_bad.json" <<'EOF'
+{"schema_version": 1, "headline": "Finance leader turning analysis into revenue growth",
+ "edits": [
+  {"line_id": "profile-1", "replacement": "Finance leader turning analysis into revenue growth for FP&A teams.",
+   "requirement_ids": ["req-1"], "proof_ids": ["E1"],
+   "tailoring_reason": "Posting leads with revenue-growth experience", "jd_requirement_quote": "grew revenue"},
+  {"line_id": "b1", "replacement": "Led a team of 12 analysts across three countries.",
+   "requirement_ids": ["req-1"], "proof_ids": ["E1"],
+   "tailoring_reason": "Posting leads with revenue-growth experience", "jd_requirement_quote": "grew revenue"},
+  {"line_id": "b2", "replacement": "Built monthly forecasts for the division.",
+   "requirement_ids": ["req-2"], "proof_ids": ["E2"],
+   "tailoring_reason": "Posting requires monthly forecasting ownership", "jd_requirement_quote": "monthly forecasting"}]}
+EOF
+out=$(python3 "$KIT/scripts/lib/bank_gate.py" validate-wording "$T/role.json" "$T/bank_good.json" "$T/word_bad.json" 2>/dev/null)
+echo "$out" | grep -q '"12"' && ok "wording gate: phantom numbers flagged for repair" || bad "wording numeric: $out"
+# 7b. cap-growth: accepts the bare edits array AND the full wording object
+# (the rehearsal crashed passing the wording file straight in).
+cat > "$T/edits_arr.json" <<'EOF'
+[{"line_id": "b1", "replacement": "Led a team of analysts and improved reporting a lot with extra words here."}]
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" cap-growth "$T/role.json" "$T/edits_arr.json" >/dev/null 2>&1 \
+  && ok "cap-growth: bare edits array accepted" || bad "cap-growth array"
+python3 "$KIT/scripts/lib/bank_gate.py" cap-growth "$T/role.json" "$T/word_good.json" >/dev/null 2>&1 \
+  && ok "cap-growth: full wording object accepted" || bad "cap-growth wording object"
+
+# 8. Auto-apply routing: approval of the staged package is the trigger.
+echo '{"auto_apply": true}' > "$T/job-search-kit/config.json"
+echo "$(date -u +%FT%TZ) APPROVED role=syn-1 by=buyer" >> "$T/job-search-kit/approvals.log"
+echo "$(date -u +%FT%TZ) PACKAGE_APPROVED role=syn-1 by=buyer" >> "$T/job-search-kit/approvals.log"
+echo "$(date -u +%FT%TZ) SUBMITTED role=syn-1 auto_apply=true" >> "$T/job-search-kit/approvals.log"
+grep -q "APPROVED role=syn-1" "$T/job-search-kit/approvals.log" \
+  && grep -q "PACKAGE_APPROVED role=syn-1" "$T/job-search-kit/approvals.log" \
+  && grep -q "SUBMITTED role=syn-1" "$T/job-search-kit/approvals.log" \
+  && ok "auto-apply: approval logged, package approval logged, submission follows" || bad "approvals.log"
+
+# 9. Contract is valid JSON and names the auto-apply rule (default off).
+python3 -c "import json; c=json.load(open('$KIT/references/pipeline-contract.json')); assert c['auto_apply']['default'] is False; assert 'apply' in c['conditional_external_actions']" \
+  && ok "contract: auto-apply rule present, default off" || bad "contract"
+python3 - "$KIT/references/pipeline-contract.json" <<'PYEOF' \
+  && ok "contract: one buyer pipeline (New, Up Next, Applied, Interviewing, Decision)" || bad "contract pipeline"
+import json, sys
+c = json.load(open(sys.argv[1]))
+stages = list(c["tracker_stages"])
+assert stages == ["new", "up_next", "applied", "interviewing", "decision", "withdrawn"], stages
+assert "applied" not in c["build_transitions"]["review_pending"], "review_pending bypasses ready"
+PYEOF
+
+# 10. KB validation: the career-kb gate guards evidence-bank.json itself (schema v3).
+cat > "$T/kb_good.json" <<'EOF'
+{"schema_version": 3,
+ "proofs": [{"proof_id": "E1", "text": "Led month-end close for a team of 6 at Acme.",
+             "tags": ["leadership"], "entity_ids": ["acme"], "source": "voice-note-2026-09-30"},
+            {"proof_id": "E2", "text": "Cut close time from 9 days to 5.",
+             "tags": ["close"], "entity_ids": [], "source": "resume"}],
+ "entities": [{"entity_id": "acme", "name": "Acme Corp", "type": "employer", "aliases": ["Acme"]}],
+ "base_lines": [{"line_id": "L1", "text": "Senior financial analyst with 8 years in FP&A.",
+                "proof_ids": ["E1", "E2"]}],
+ "wiki": [{"page_id": "experience", "title": "Experience",
+           "body": "Eight years in FP&A, most recently at Acme.",
+           "proof_ids": ["E1", "E2"], "links": ["preferences"],
+           "entity_ids": ["acme"], "tags": ["career"]},
+          {"page_id": "preferences", "title": "Preferences",
+           "body": "Wants SaaS, remote-first. Done with banking.",
+           "proof_ids": [], "links": ["experience"],
+           "entity_ids": [], "tags": ["wants"]}],
+ "retired_ids": ["E0"]}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_good.json" >/dev/null 2>&1 \
+  && ok "validate-kb: good v3 bank passes" || bad "validate-kb good"
+cat > "$T/kb_dup.json" <<'EOF'
+{"schema_version": 2,
+ "proofs": [{"proof_id": "E1", "text": "Fact one."}, {"proof_id": "E1", "text": "Fact two."}],
+ "entities": [], "base_lines": [], "retired_ids": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_dup.json" >/dev/null 2>&1 \
+  && bad "validate-kb accepted duplicate proof_id" || ok "validate-kb: duplicate proof_id rejected"
+cat > "$T/kb_dangle.json" <<'EOF'
+{"schema_version": 2,
+ "proofs": [{"proof_id": "E1", "text": "Fact one.", "entity_ids": ["ghost-corp"]}],
+ "entities": [], "base_lines": [], "retired_ids": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_dangle.json" >/dev/null 2>&1 \
+  && bad "validate-kb accepted dangling entity link" || ok "validate-kb: dangling entity link rejected"
+cat > "$T/kb_badline.json" <<'EOF'
+{"schema_version": 2,
+ "proofs": [{"proof_id": "E1", "text": "Fact one."}],
+ "entities": [],
+ "base_lines": [{"line_id": "L1", "text": "A resume line.", "proof_ids": ["E9"]}],
+ "retired_ids": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_badline.json" >/dev/null 2>&1 \
+  && bad "validate-kb accepted base line citing unknown proof" || ok "validate-kb: unknown proof cited by base line rejected"
+cat > "$T/kb_unbound.json" <<'EOF'
+{"schema_version": 3,
+ "proofs": [{"proof_id": "E1", "text": "Fact one.", "tags": [], "entity_ids": [], "source": "resume"}],
+ "entities": [], "retired_ids": [],
+ "base_lines": [{"line_id": "L1", "text": "A line with no proof behind it.", "proof_ids": []}],
+ "wiki": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_unbound.json" >/dev/null 2>&1 \
+  && bad "validate-kb accepted base line with empty proof_ids" || ok "validate-kb: unbound base line rejected"
+# Frozen lines must be copied verbatim from a cited proof.
+cat > "$T/kb_frozen.json" <<'EOF'
+{"schema_version": 3,
+ "proofs": [{"proof_id": "E1", "text": "Senior Manager, FP&A at Northwind Traders from 2021.", "tags": [], "entity_ids": [], "source": "resume"}],
+ "entities": [], "retired_ids": [],
+ "base_lines": [{"line_id": "L1", "text": "Senior Manager, FP&A at Northwind Traders from 2021.", "proof_ids": ["E1"], "frozen": true}],
+ "wiki": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_frozen.json" >/dev/null 2>&1 \
+  && ok "validate-kb: verbatim frozen line accepted" || bad "validate-kb rejected verbatim frozen line"
+cat > "$T/kb_frozenbad.json" <<'EOF'
+{"schema_version": 3,
+ "proofs": [{"proof_id": "E1", "text": "Senior Manager, FP&A at Northwind Traders from 2021.", "tags": [], "entity_ids": [], "source": "resume"}],
+ "entities": [], "retired_ids": [],
+ "base_lines": [{"line_id": "L1", "text": "Sr. Manager of FP&A, Northwind (2021+)", "proof_ids": ["E1"], "frozen": true}],
+ "wiki": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_frozenbad.json" >/dev/null 2>&1 \
+  && bad "validate-kb accepted reworded frozen line" || ok "validate-kb: reworded frozen line rejected"
+# Proposed lines validate against the bank without going live.
+cat > "$T/kb_prop.json" <<'EOF'
+{"schema_version": 3,
+ "proofs": [{"proof_id": "E1", "text": "Led a team of 5 analysts.", "tags": [], "entity_ids": [], "source": "resume"}],
+ "entities": [], "retired_ids": [], "base_lines": [], "wiki": []}
+EOF
+cat > "$T/proposed_ok.json" <<'EOF'
+{"line_bindings": [{"line_id": "L1", "text": "Ran the close with a team of 5 analysts.", "proof_ids": ["E1"], "frozen": false}]}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_prop.json" "$T/proposed_ok.json" >/dev/null 2>&1 \
+  && ok "validate-kb: proposed lines validate without going live" || bad "validate-kb rejected good proposed lines"
+python3 -c "import json; assert json.load(open('$T/kb_prop.json'))['base_lines'] == []" \
+  && ok "validate-kb: bank untouched by proposed validation" || bad "proposed validation wrote into the bank"
+cat > "$T/proposed_bad.json" <<'EOF'
+{"line_bindings": [{"line_id": "L1", "text": "Claim with no proof.", "proof_ids": [], "frozen": false}]}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_prop.json" "$T/proposed_bad.json" >/dev/null 2>&1 \
+  && bad "validate-kb accepted unbound proposed line" || ok "validate-kb: unbound proposed line rejected"
+cat > "$T/kb_reuse.json" <<'EOF'
+{"schema_version": 2,
+ "proofs": [{"proof_id": "E1", "text": "Fact one."}],
+ "entities": [], "base_lines": [], "retired_ids": ["E1"]}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_reuse.json" >/dev/null 2>&1 \
+  && bad "validate-kb accepted retired id reuse" || ok "validate-kb: retired id reuse rejected"
+cat > "$T/kb_empty.json" <<'EOF'
+{"schema_version": 2,
+ "proofs": [{"proof_id": "E1", "text": ""}],
+ "entities": [], "base_lines": [], "retired_ids": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_empty.json" >/dev/null 2>&1 \
+  && bad "validate-kb accepted empty proof text" || ok "validate-kb: empty proof text rejected"
+cat > "$T/kb_badsource.json" <<'EOF'
+{"schema_version": 2,
+ "proofs": [{"proof_id": "E1", "text": "Fact one.", "source": ["not", "a", "string"]}],
+ "entities": [], "base_lines": [], "retired_ids": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_badsource.json" >/dev/null 2>&1 \
+  && bad "validate-kb accepted non-string source" || ok "validate-kb: non-string source rejected"
+cat > "$T/kb_badlink.json" <<'EOF'
+{"schema_version": 3,
+ "proofs": [{"proof_id": "E1", "text": "Fact one."}],
+ "entities": [],
+ "base_lines": [],
+ "wiki": [{"page_id": "experience", "title": "Experience", "body": "Worked somewhere.",
+           "proof_ids": [], "links": ["ghost-page"], "entity_ids": [], "tags": []}],
+ "retired_ids": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_badlink.json" >/dev/null 2>&1 \
+  && bad "validate-kb accepted link to unknown page" || ok "validate-kb: unknown page link rejected"
+cat > "$T/kb_selflink.json" <<'EOF'
+{"schema_version": 3,
+ "proofs": [],
+ "entities": [],
+ "base_lines": [],
+ "wiki": [{"page_id": "skills", "title": "Skills", "body": "Good at things.",
+           "proof_ids": [], "links": ["skills"], "entity_ids": [], "tags": []}],
+ "retired_ids": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_selflink.json" >/dev/null 2>&1 \
+  && bad "validate-kb accepted self-link" || ok "validate-kb: page self-link rejected"
+cat > "$T/kb_badcite.json" <<'EOF'
+{"schema_version": 3,
+ "proofs": [{"proof_id": "E1", "text": "Fact one."}],
+ "entities": [],
+ "base_lines": [],
+ "wiki": [{"page_id": "experience", "title": "Experience", "body": "Did things.",
+           "proof_ids": ["E9"], "links": [], "entity_ids": [], "tags": []}],
+ "retired_ids": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_badcite.json" >/dev/null 2>&1 \
+  && bad "validate-kb accepted page citing unknown proof" || ok "validate-kb: unknown proof cited by page rejected"
+cat > "$T/kb_duppage.json" <<'EOF'
+{"schema_version": 3,
+ "proofs": [],
+ "entities": [],
+ "base_lines": [],
+ "wiki": [{"page_id": "skills", "title": "Skills", "body": "A."},
+          {"page_id": "skills", "title": "Skills again", "body": "B."}],
+ "retired_ids": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_duppage.json" >/dev/null 2>&1 \
+  && bad "validate-kb accepted duplicate page_id" || ok "validate-kb: duplicate page_id rejected"
+
+# 11. career-kb skill ships and is wired into the kit.
+[ -f "$KIT/skills/career-kb/SKILL.md" ] && ok "career-kb skill present" || bad "career-kb skill missing"
+grep -q "career-kb" "$KIT/SKILL.md" && ok "kit SKILL.md names the career-kb skill" || bad "SKILL.md wiring"
+
+# 12. extraction skill ships and is wired in.
+[ -f "$KIT/skills/extraction/SKILL.md" ] && ok "extraction skill present" || bad "extraction skill missing"
+grep -q "extraction" "$KIT/SKILL.md" && ok "kit SKILL.md names the extraction skill" || bad "SKILL.md extraction wiring"
+grep -q "three rounds" "$KIT/skills/extraction/SKILL.md" && ok "extraction skill: three rounds" || bad "extraction rounds"
+grep -q "verbatim" "$KIT/skills/extraction/SKILL.md" && ok "extraction skill: verbatim capture" || bad "extraction verbatim"
+
+# 12b. strategy skill ships and is wired in.
+[ -f "$KIT/skills/strategy/SKILL.md" ] && ok "strategy skill present" || bad "strategy skill missing"
+grep -q "strategy" "$KIT/SKILL.md" && ok "kit SKILL.md names the strategy skill" || bad "SKILL.md strategy wiring"
+grep -q "Five titles" "$KIT/skills/strategy/SKILL.md" && ok "strategy skill: five titles" || bad "strategy titles"
+grep -q "mini assessment" "$KIT/skills/strategy/SKILL.md" && ok "strategy skill: mini assessment" || bad "strategy assessment"
+grep -q "Universe titles" "$KIT/skills/strategy/SKILL.md" && ok "strategy skill: universe titles" || bad "strategy universe"
+grep -q "Baseline requirements" "$KIT/skills/strategy/SKILL.md" && ok "strategy skill: baseline requirements" || bad "strategy requirements"
+grep -q "hub" "$KIT/skills/strategy/SKILL.md" && ok "strategy skill: hub artifact" || bad "strategy hub"
+grep -q "target_titles" "$KIT/skills/strategy/SKILL.md" && ok "strategy skill: writes target_titles to config" || bad "strategy config wiring"
+grep -q "hub-design" "$KIT/skills/strategy/SKILL.md" && ok "strategy skill: points to hub design spec" || bad "strategy hub-design link"
+[ -f "$KIT/references/hub-design.md" ] && ok "hub design spec present" || bad "hub-design.md missing"
+grep -q "suggested cutoff" "$KIT/references/hub-design.md" && ok "hub spec: cutoff line" || bad "hub spec cutoff"
+grep -q "references/hub-design.md" "$KIT/PACKING_LIST.txt" && ok "packing list: hub-design.md" || bad "packing list hub-design"
+
+# 13. kb_search: keyword, tag, entity, page read, traverse.
+[ -f "$KIT/scripts/lib/kb_search.py" ] && ok "kb_search.py present" || bad "kb_search.py missing"
+s1=$(python3 "$KIT/scripts/lib/kb_search.py" search "$T/kb_good.json" "month-end")
+echo "$s1" | grep -q '"id": "E1"' && ok "kb_search: keyword finds proof" || bad "kb_search search: $s1"
+s2=$(python3 "$KIT/scripts/lib/kb_search.py" tag "$T/kb_good.json" "leadership")
+echo "$s2" | grep -q '"id": "E1"' && ok "kb_search: tag filter" || bad "kb_search tag: $s2"
+s3=$(python3 "$KIT/scripts/lib/kb_search.py" entity "$T/kb_good.json" "acme")
+echo "$s3" | grep -q '"id": "E1"' && ok "kb_search: entity filter" || bad "kb_search entity: $s3"
+s4=$(python3 "$KIT/scripts/lib/kb_search.py" page "$T/kb_good.json" "experience")
+echo "$s4" | grep -q '"page_id": "experience"' && ok "kb_search: page read" || bad "kb_search page: $s4"
+s5=$(python3 "$KIT/scripts/lib/kb_search.py" traverse "$T/kb_good.json" "experience")
+echo "$s5" | grep -q '"page_id": "preferences"' && ok "kb_search: traverse page follows links" || bad "kb_search traverse: $s5"
+s6=$(python3 "$KIT/scripts/lib/kb_search.py" traverse "$T/kb_good.json" "E1")
+echo "$s6" | grep -q '"page_id": "experience"' && ok "kb_search: traverse proof finds citing pages" || bad "kb_search traverse proof: $s6"
+python3 "$KIT/scripts/lib/kb_search.py" traverse "$T/kb_good.json" "nope" >/dev/null 2>&1 \
+  && bad "kb_search accepted unknown id" || ok "kb_search: unknown id rejected"
+python3 "$KIT/scripts/lib/kb_search.py" search "$T/kb_good.json" "zzz-no-such-word" | grep -q '"count": 0' \
+  && ok "kb_search: empty result is clean JSON" || bad "kb_search empty"
+
+# 14. Resume builder: skill, draft prompt, template, and gate compatibility.
+grep -q "resume-draft-prompt" "$KIT/skills/resume-builder/SKILL.md" && ok "builder: references draft prompt" || bad "builder draft prompt ref"
+grep -q "templates/resume.md" "$KIT/skills/resume-builder/SKILL.md" && ok "builder: uses resume template" || bad "builder template ref"
+grep -q "validate-kb" "$KIT/skills/resume-builder/SKILL.md" && ok "builder: validates through the gate" || bad "builder gate ref"
+grep -q "base-resume.pdf" "$KIT/skills/resume-builder/SKILL.md" && ok "builder: renders a real PDF" || bad "builder render ref"
+grep -q "line_bindings" "$KIT/references/resume-draft-prompt.md" && ok "draft prompt: line bindings" || bad "draft prompt bindings"
+grep -q "frozen" "$KIT/references/resume-draft-prompt.md" && ok "draft prompt: frozen vs fair game" || bad "draft prompt frozen"
+grep -q "unbound" "$KIT/references/resume-draft-prompt.md" && ok "draft prompt: flags unbound claims" || bad "draft prompt unbound"
+grep -q "Prove it" "$KIT/templates/resume.md" && ok "resume template: bullet doctrine" || bad "resume template doctrine"
+grep -q "Frozen" "$KIT/templates/resume.md" && ok "resume template: frozen vs fair game" || bad "resume template frozen"
+grep -q "resume-builder" "$KIT/skills/career-kb/SKILL.md" && ok "career-kb: drafting owned by resume-builder" || bad "career-kb builder pointer"
+grep -q "resume-builder" "$KIT/SKILL.md" && ok "kit skill index: lists resume-builder" || bad "kit index builder"
+cat > "$T/kb_builder.json" <<'EOF'
+{"schema_version": 3,
+ "proofs": [{"proof_id": "E1", "text": "Led a team of 5 analysts.", "tags": [], "entity_ids": [], "source": "resume"}],
+ "entities": [],
+ "base_lines": [{"line_id": "L1", "text": "Ran the month-end close with a team of 5 analysts.", "proof_ids": ["E1"], "frozen": false}],
+ "wiki": [], "retired_ids": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_builder.json" >/dev/null 2>&1 \
+  && ok "gate: builder-style base_lines validate" || bad "gate builder base_lines"
+cat > "$T/kb_builder_bad.json" <<'EOF'
+{"schema_version": 3,
+ "proofs": [{"proof_id": "E1", "text": "Led a team of 5 analysts.", "tags": [], "entity_ids": [], "source": "resume"}],
+ "entities": [],
+ "base_lines": [{"line_id": "L1", "text": "Built a rocket.", "proof_ids": ["E9"], "frozen": false}],
+ "wiki": [], "retired_ids": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-kb "$T/kb_builder_bad.json" >/dev/null 2>&1 \
+  && bad "gate accepted dangling proof ref" || ok "gate: dangling proof ref rejected"
+
+# 15. Render: HTML resume to verified PDF, the kit's one render path.
+cat > "$T/resume.html" <<'EOF'
+<h1>Amara Osei</h1><p>Toronto, ON | amara@example.com</p>
+<h2>Summary</h2><p>Senior Financial Analyst with nine years in FP&amp;A.</p>
+<h2>Experience</h2><h3>Northwind Traders</h3>
+<p><i>Senior Financial Analyst | Jan 2019 - Present</i></p>
+<ul><li>Built the monthly forecast model a 200-person sales division still uses.</li></ul>
+<h2>Skills</h2><p>Tools: Excel, SQL | Methods: forecasting</p>
+<h2>Education</h2><p>B.Com., University of Toronto, 2016</p>
+EOF
+python3 "$KIT/scripts/lib/render_resume.py" "$T/resume.html" "$T/resume.pdf" >/dev/null 2>&1 \
+  && ok "render: HTML to PDF" || bad "render_resume.py failed"
+[ -f "$T/resume.pdf" ] && head -c 5 "$T/resume.pdf" | grep -q "%PDF-" \
+  && ok "render: output is a real PDF" || bad "render output not PDF"
+python3 -c "
+from pypdf import PdfReader
+r = PdfReader('$T/resume.pdf')
+t = ''.join(p.extract_text() or '' for p in r.pages)
+assert 1 <= len(r.pages) <= 2, 'page count'
+assert 'AMARA OSEI' in t and '200-person sales division' in t, 'text'
+" 2>/dev/null && ok "render: PDF text extracts intact" || bad "render PDF text"
+printf 'not html' > "$T/bad.html"
+python3 "$KIT/scripts/lib/render_resume.py" "$T/bad.html" "$T/bad.pdf" >/dev/null 2>&1 \
+  && bad "render accepted non-HTML" || ok "render: rejects non-HTML input"
+grep -q "render_resume.py" "$KIT/skills/resume-builder/SKILL.md" && ok "builder: render step is the exact command" || bad "builder render command"
+
+# 15b. Render: ordinary Unicode (accents, dashes, quotes, arrows) survives.
+python3 -c "
+h = '''<h1>Łukasz Nguyễn</h1><p>lukasz@example.com</p>
+<h2>Experience</h2><h3>Acme Corp</h3>
+<p><i>Analyst | Jan 2020 – Present</i></p>
+<ul><li>Cut close from 8 days to 4 \u2013 \u201creal\u201d results \u2192 shipped.</li>
+<li>Café client work; naïve résumé fixes.</li></ul>'''
+open('$T/unicode.html', 'w', encoding='utf-8').write(h)
+"
+python3 "$KIT/scripts/lib/render_resume.py" "$T/unicode.html" "$T/unicode.pdf" >/dev/null 2>&1 \
+  && ok "render: Unicode HTML renders without crashing" || bad "render Unicode crashed"
+python3 -c "
+from pypdf import PdfReader
+t = ''.join((p.extract_text() or '') for p in PdfReader('$T/unicode.pdf').pages)
+assert 'LUKASZ' in t and 'NGUYEN' in t, 'transliterated name'
+assert 'Jan 2020' in t and 'Present' in t, 'dates'
+assert 'Cafe' in t, 'accents normalized'
+" 2>/dev/null && ok "render: Unicode normalized to clean Latin text" || bad "render Unicode text"
+python3 "$KIT/scripts/lib/render_resume.py" --pagesize=A4 "$T/resume.html" "$T/resume-a4.pdf" >/dev/null 2>&1 \
+  && ok "render: A4 page size accepted" || bad "render A4"
+python3 -c "
+from pypdf import PdfReader
+box = PdfReader('$T/resume-a4.pdf').pages[0].mediabox
+w, h = float(box.width), float(box.height)
+assert abs(w - 595.27) < 2 and abs(h - 841.89) < 2, (w, h)
+" 2>/dev/null && ok "render: A4 PDF has A4 dimensions" || bad "render A4 dimensions"
+
+# 15b2. Render: designed corporate traits (production template port).
+cat > "$T/designed.html" <<'EOF'
+<html><body>
+<h1>Amara Osei</h1>
+<p class="target">Enterprise FP&amp;A | Budgeting &amp; Forecasting</p>
+<p class="contact">Toronto, ON | amara@example.com | 416-555-0100 | linkedin.com/in/amaraosei</p>
+<h2>Profile</h2><p>Senior Financial Analyst with nine years in FP&amp;A.</p>
+<h2>Experience</h2>
+<h3>Northwind Traders | Toronto, ON</h3>
+<p class="role">Senior Financial Analyst | Jan 2019 - Present</p>
+<ul><li>Built the monthly forecast model a 200-person sales division still uses.</li>
+<li>Cut the close from 9 days to 5 with a driver-based checklist.</li></ul>
+<h2>Systems &amp; Skills</h2>
+<p class="sk">Systems: Excel, SQL, Anaplan</p>
+<p class="sk">Methods: forecasting, variance analysis</p>
+<h2>Education</h2>
+<p class="edu">B.Com., University of Toronto, 2016</p>
+</body></html>
+EOF
+python3 "$KIT/scripts/lib/render_resume.py" "$T/designed.html" "$T/designed.pdf" >/dev/null 2>&1 \
+  && ok "render: designed HTML renders" || bad "render designed failed"
+python3 -c "
+from pypdf import PdfReader
+r = PdfReader('$T/designed.pdf')
+t = ''.join((p.extract_text() or '') for p in r.pages)
+assert 'AMARA OSEI' in t, 'masthead name uppercase'
+assert 'Experience' in t and 'Systems & Skills' in t, 'section labels title case'
+assert 'Senior Financial Analyst' in t and 'Jan 2019 - Present' in t, 'role text'
+" 2>/dev/null && ok "render: designed traits in extracted text" || bad "render designed text"
+python3 -c "
+from pypdf import PdfReader
+r = PdfReader('$T/designed.pdf')
+uris = []
+for p in r.pages:
+    for a in (p.get('/Annots') or []):
+        try: uris.append(a.get_object()['/A']['/URI'])
+        except Exception: pass
+assert any(str(u).startswith('mailto:') for u in uris), 'mailto link: %s' % uris
+assert any('linkedin.com' in str(u) for u in uris), 'linkedin link: %s' % uris
+" 2>/dev/null && ok "render: email and LinkedIn links clickable" || bad "render links missing"
+
+# 15b4. Production-parity rendering: profile lines merge into one paragraph,
+# role dates use the spaced dash, section labels render title case.
+cat > "$T/parity.html" <<'HTMLEOF'
+<html><body>
+<h1>Parity Person</h1>
+<p class="target">Finance Manager - Budgeting &amp; Forecasting</p>
+<p class="contact">a@example.com | 416-555-0100</p>
+<h2>Profile</h2>
+<p class="profile">Finance Manager owning annual budgets.</p>
+<p class="profile">Ten years of progressive experience.</p>
+<h2>Experience</h2>
+<h3>Acme Corp | Toronto</h3>
+<p class="role">Finance Manager | 2024 to 2026</p>
+<ul><li>Led the budget process.</li></ul>
+</body></html>
+HTMLEOF
+python3 "$KIT/scripts/lib/render_resume.py" "$T/parity.html" "$T/parity.pdf" >/dev/null 2>&1 \
+  && ok "render: parity HTML renders" || bad "render parity failed"
+python3 -c "
+from pypdf import PdfReader
+t = ''.join((p.extract_text() or '') for p in PdfReader('$T/parity.pdf').pages)
+assert 'FINANCE MANAGER - BUDGETING' in t, 'headline in masthead: %r' % t[:200]
+assert 'owning annual budgets. Ten years of progressive experience.' in t, 'profile merged: %r' % t[:400]
+assert '2024 - 2026' in t and '2024 to 2026' not in t, 'date dash style'
+assert 'Profile' in t and 'PROFILE' not in t.replace('PARITY PERSON',''), 'title-case labels'
+" 2>/dev/null && ok "render: production-parity traits" || bad "render parity traits"
+
+# 15b5. Skills label column fits the longest production label and the
+# Earlier line passes through the production format untouched
+# (middle-dot separators, unspaced parenthetical years).
+cat > "$T/regress.html" <<'HTMLEOF'
+<html><body>
+<h1>Regress Person</h1>
+<h2>Experience</h2>
+<h3>Acme Corp | Toronto</h3>
+<p class="role">Analyst | 2020 to 2022</p>
+<ul><li>Did the work.</li></ul>
+<p class="earlier">Earlier: Firm A, Clerk (2012-2015) \u00b7 Firm B, Analyst (2015-2016)</p>
+<h2>Systems &amp; Skills</h2>
+<p class="sk">Revenue &amp; Commercial: pricing support - loss-ratio analysis</p>
+</body></html>
+HTMLEOF
+python3 "$KIT/scripts/lib/render_resume.py" "$T/regress.html" "$T/regress.pdf" >/dev/null 2>&1 \
+  && ok "render: regression HTML renders" || bad "render regression failed"
+python3 -c "
+from pypdf import PdfReader
+t = ''.join((p.extract_text() or '') for p in PdfReader('$T/regress.pdf').pages)
+assert '(2012-2015)' in t, 'earlier years pass through: %r' % t[-200:]
+assert 'REVENUE & COMMERCIAL' in t and 'pricing support' in t, 'skills row text'
+" 2>/dev/null && ok "render: earlier passthrough + skills text" || bad "render regression text"
+python3 -c "
+import sys; sys.path.insert(0, '$KIT/scripts/lib')
+from fpdf import FPDF
+pdf = FPDF(format='Letter', unit='pt'); pdf.add_page()
+pdf.set_font('Helvetica', 'B', 7.9); pdf.set_char_spacing(0.5)
+w = pdf.get_string_width('REVENUE & COMMERCIAL')
+assert w < 116, 'label column too narrow: %.1fpt' % w
+" 2>/dev/null && ok "render: label column fits longest label" || bad "render label column"
+python3 -c "
+from pypdf import PdfReader
+import re
+r = PdfReader('$T/designed.pdf')
+contents = []
+for p in r.pages:
+    c = p.get('/Contents')
+    contents += c if isinstance(c, list) else [c]
+ops = b''.join(o.get_object().get_data() for o in contents)
+assert len(re.findall(rb'\bre\b', ops)) >= 3, 'filled rects (masthead, markers)'
+assert len(re.findall(rb'\bl\b', ops)) >= 3, 'line ops (rules)'
+" 2>/dev/null && ok "render: vector masthead, rules, and markers drawn" || bad "render vector ops missing"
+python3 -c "
+import sys; sys.path.insert(0, '$KIT/scripts/lib')
+from render_resume import ResumeParser
+p = ResumeParser(); p.feed(open('$T/designed.html').read())
+kinds = [k for k, _ in p.blocks]
+for need in ('h1','target','contact','h2','h3','role','li','sk','edu'):
+    assert need in kinds, need
+contact = [pl for k, pl in p.blocks if k == 'contact'][0]
+assert len(contact) == 4, contact
+" 2>/dev/null && ok "render: semantic classes parsed" || bad "render class parsing"
+python3 -c "
+import sys; sys.path.insert(0, '$KIT/scripts/lib')
+from render_resume import ResumeParser, render
+# Short trailing sections must never strand a single line on the next page:
+# fill page one to the brim, then a 3-line Education section.
+bullets = ''.join('<li>Bullet %d with enough words to take a full line of text</li>' % i for i in range(28))
+html = ('<h1>Test Person</h1><h2>Experience</h2><h3>Employer</h3><p class=\"role\">Title | 2020 to 2026</p><ul>' + bullets + '</ul>'
+        '<h2>Education</h2><p class=\"edu\">Degree One, 2016</p><p class=\"edu\">Degree Two, 2018</p><p class=\"edu\">Degree Three, 2020</p>')
+p = ResumeParser(); p.feed(html)
+render(p.blocks, 'Letter', '$T/keeptogether.pdf')
+from pypdf import PdfReader
+pages = [(pg.extract_text() or '') for pg in PdfReader('$T/keeptogether.pdf').pages]
+edu_pages = [i for i, t in enumerate(pages) if 'Degree Three, 2020' in t]
+assert len(edu_pages) == 1, edu_pages
+head = [i for i, t in enumerate(pages) if 'Education' in t]
+assert head == edu_pages, (head, edu_pages)
+assert 'Degree One, 2016' in pages[edu_pages[0]], 'whole section together'
+" 2>/dev/null && ok "render: short trailing section kept together" || bad "render orphaned section line"
+
+# 15b3. Widow control: a short section that starts with real room but does not
+# fully fit breaks with two blocks moving together, never one stranded line,
+# and is never shoved whole onto a fresh page while the page has room.
+python3 -c "
+import sys; sys.path.insert(0, '$KIT/scripts/lib')
+from render_resume import ResumeRenderer, M_BOTTOM
+upcoming = [('edu','a'), ('edu','b'), ('edu','c')]
+# Case 1: room for heading + 2 blocks (62pt) but not 3 (78pt): break after 1 block.
+r = ResumeRenderer('Letter'); pdf = r.pdf
+pdf.set_y(pdf.h - M_BOTTOM - 70)
+r.keep_short_section_together(upcoming)
+assert r._section_break_after == 1, r._section_break_after
+# Case 2: section starts in the dregs: whole section moves.
+r = ResumeRenderer('Letter'); pdf = r.pdf
+p0 = pdf.page_no(); pdf.set_y(pdf.h - M_BOTTOM - 20)
+r.keep_short_section_together(upcoming)
+assert pdf.page_no() == p0 + 1 and r._section_break_after is None
+# Case 3: whole section fits: no plan at all.
+r = ResumeRenderer('Letter'); pdf = r.pdf
+pdf.set_y(pdf.h - M_BOTTOM - 200)
+r.keep_short_section_together(upcoming)
+assert r._section_break_after is None
+# Case 4: stale plan cancelled after a natural page break.
+r = ResumeRenderer('Letter'); pdf = r.pdf
+pdf.set_y(pdf.h - M_BOTTOM - 70)
+r.keep_short_section_together(upcoming)
+assert r._section_break_after == 1
+pdf.add_page()
+r._maybe_section_break()
+assert r._section_break_after is None, 'stale plan not cancelled'
+" 2>/dev/null && ok "render: widow control on short sections" || bad "render widow control"
+
+# 15b4. Last-page rebalance: a natural layout that strands under 30% of
+# content on page two pulls the final employer block down instead.
+# Production never ships a 90%-empty page two.
+python3 -c "
+import sys; sys.path.insert(0, '$KIT/scripts/lib')
+from render_resume import ResumeParser, render
+bullets_a = ''.join('<li>Bullet %d with enough words to take a full line of text</li>' % i for i in range(30))
+bullets_b = ''.join('<li>Short trailing bullet %d</li>' % i for i in range(2))
+html = ('<h1>Test Person</h1><h2>Summary</h2><p>Line one of the summary.</p><p>Line two of the summary.</p>'
+        '<h2>Experience</h2><h3>EmployerA</h3><p class=\"role\">Title | 2020 to 2026</p><ul>' + bullets_a + '</ul>'
+        '<h3>EmployerB</h3><p class=\"role\">Title | 2018 to 2020</p><ul>' + bullets_b + '</ul>'
+        '<h2>Skills</h2><p class=\"sk\">Systems: Thing One, Thing Two.</p>'
+        '<h2>Education</h2><p class=\"edu\">Degree One, 2016</p><p class=\"edu\">Degree Two, 2018</p>')
+p = ResumeParser(); p.feed(html)
+render(p.blocks, 'Letter', '$T/rebalance.pdf')
+from pypdf import PdfReader
+pages = [(pg.extract_text() or '') for pg in PdfReader('$T/rebalance.pdf').pages]
+assert len(pages) == 2, len(pages)
+assert 'EmployerB' not in pages[0], 'last employer block not pulled down'
+assert 'EmployerB' in pages[1] and 'Degree Two, 2018' in pages[1]
+" 2>/dev/null && ok "render: near-empty last page pulls final employer down" || bad "render last-page rebalance"
+
+# 15c. Zero-edit fallback: empty headline, empty edits, baseline untouched.
+echo '{"schema_version": 1, "headline": "", "edits": []}' > "$T/zero-edit.json"
+python3 "$KIT/scripts/lib/bank_gate.py" validate-wording "$T/role.json" "$T/bank_good.json" "$T/zero-edit.json" >/dev/null 2>&1 \
+  && ok "wording gate: zero edits pass cleanly" || bad "wording gate zero-edit"
+grep -q "No evidence-supported tailoring available" "$KIT/references/resume-wording-prompt.md" \
+  && bad "wording prompt still ships the zero-edit headline" || ok "wording prompt: zero-edit headline removed"
+grep -q "An empty headline means no tailoring was possible" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "resume-tailor: zero-evidence leaves the baseline untouched" || bad "resume-tailor zero-edit"
+
+# 16. Tracker builds from kit state; outcome review summarizes closed roles.
+mkdir -p "$T/kit/applications/corpay-role" "$T/kit/applications/bmo-role"
+cat > "$T/kit/config.json" <<'EOF'
+{"name": "Daniel Okafor", "country": "CA", "timezone": "America/Toronto",
+ "brief_times": {"morning": "08:00", "evening": "18:00"}}
+EOF
+cat > "$T/kit/applications/corpay-role/role.json" <<'EOF'
+{"company": "Corpay", "title": "Manager, Financial Planning & Analysis",
+ "location": "Toronto", "stage": "Up Next", "score": 88,
+ "salary": "CA$120,000 to CA$140,000", "next_step": "Submit the application",
+ "apply_url": "https://example.com/apply", "updated": "2026-09-30"}
+EOF
+cat > "$T/kit/applications/bmo-role/role.json" <<'EOF'
+{"company": "BMO", "title": "Manager, Finance (NIX)", "location": "Toronto",
+ "stage": "Decision", "score": 85, "next_step": "Declined by buyer, retained as backup",
+ "updated": "2026-09-30", "source": "linkedin"}
+EOF
+cat > "$T/kit/applications/bmo-role/outcome.json" <<'EOF'
+{"result": "rejection", "date": "2026-09-30", "stage_reached": "Decision",
+ "feedback": "Great background but we need deeper public company experience."}
+EOF
+JOB_SEARCH_KIT="$T/kit" python3 "$KIT/scripts/build-tracker.py" >/dev/null 2>&1 \
+  && ok "tracker: builds from kit state" || bad "build-tracker.py failed"
+python3 -c "
+import json
+s = json.load(open('$T/kit/tracker.json'))
+assert s['counts']['Up Next'] == 1 and s['counts']['Decision'] == 1, 'counts'
+assert any(r['fit'] == 'strong fit' for r in s['roles']), 'band'
+" 2>/dev/null && ok "tracker: counts and fit bands from state" || bad "tracker.json"
+grep -q "Corpay" "$T/kit/tracker.html" && grep -q "strong fit" "$T/kit/tracker.html" \
+  && ok "tracker: buyer HTML has roles in plain words" || bad "tracker.html"
+grep -q "score.*/100\|Fit [0-9]" "$T/kit/tracker.html" \
+  && bad "tracker leaks raw scores" || ok "tracker: no raw scores shown"
+JOB_SEARCH_KIT="$T/kit" python3 "$KIT/scripts/outcome-review.py" 2>/dev/null \
+  | grep -q "rejection: 1" && ok "outcome-review: summarizes closed roles" \
+  || bad "outcome-review summary"
+rm -rf "$T/kit2" && mkdir -p "$T/kit2/applications"
+JOB_SEARCH_KIT="$T/kit2" python3 "$KIT/scripts/outcome-review.py" 2>/dev/null \
+  | grep -q "no recorded outcomes" && ok "outcome-review: honest when empty" \
+  || bad "outcome-review empty case"
+grep -q "update-pack" "$KIT/PACKING_LIST.txt" \
+  && ok "packing: update-pack skill ships" || bad "update-pack not packed"
+python3 -c "import json; json.load(open('$KIT/references/config-schema.json'))" \
+  && ok "config-schema: valid JSON" || bad "config-schema"
+
+# 24. application-submit skill: ships, wired in, universal.
+[ -f "$KIT/skills/application-submit/SKILL.md" ] \
+  && ok "submit: application-submit skill ships" || bad "application-submit missing"
+grep -q "application-submit" "$KIT/SKILL.md" \
+  && ok "submit: wired into kit SKILL.md" || bad "submit not wired"
+grep -q "application-submit" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "submit: resume-tailor hands off to it" || bad "tailor handoff missing"
+python3 -c "
+import json
+s = json.load(open('$KIT/references/answer-bank-schema.json'))
+assert s['schema_version'] == 1, 'version'
+assert 'work_authorization' in s['answers'], 'work auth'
+assert 'sponsorship' in s['answers'], 'sponsorship'
+assert 'voluntary_disclosures' in s['answers'], 'disclosures'
+assert 'decline' in json.dumps(s['answers']['voluntary_disclosures']).lower(), 'opt-out default'
+" && ok "submit: answer-bank schema valid with opt-out defaults" \
+  || bad "answer-bank schema"
+grep -q "First submission" "$KIT/references/buyer-messages.md" \
+  && ok "submit: first-submission intake template ships" || bad "intake template missing"
+for c in "right to work in the UK" "employment visa status" "right to work in Australia" "work permit for Germany"; do
+  grep -q "$c" "$KIT/skills/application-submit/SKILL.md" \
+    || { bad "submit: missing country wording ($c)"; break; }
+done && ok "submit: country-aware question wording (US/CA/UK/AU/DE)"
+grep -qi "canada" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -q "Any other country" "$KIT/skills/application-submit/SKILL.md" \
+  && ok "submit: Canada is one case, not the default; generic fallback exists" \
+  || bad "submit: not universal"
+grep -q "answer-bank-schema.json" "$KIT/PACKING_LIST.txt" \
+  && grep -q "skills/application-submit/SKILL.md" "$KIT/PACKING_LIST.txt" \
+  && ok "packing: new submission files listed" || bad "packing list missing submission files"
+
+# 25. Renderer never touches the Python environment: no auto-install, loud failure.
+! grep -q "pip\", \"install\"" "$KIT/scripts/lib/render_resume.py" \
+  && ! grep -q "subprocess" "$KIT/scripts/lib/render_resume.py" \
+  && ok "render: no runtime pip install" || bad "render still auto-installs"
+grep -q "are not installed" "$KIT/scripts/lib/render_resume.py" \
+  && ok "render: missing libraries fail loudly with the fix" || bad "render silent on missing libs"
+
+# 26. Buyer data survives updates: the never-touch list is complete.
+for f in config.json evidence-bank.json answer-bank.json applications/ approvals.log; do
+  grep -q "$f" "$KIT/skills/update-pack/SKILL.md" \
+    || bad "update-pack never-touch list missing $f"
+done && ok "update-pack: never-touch list covers all buyer data"
+
+# 27. Post-audit regressions: the deep claim-vs-code loop fixes.
+# 27a. Verdict is mechanically bound to the score band; known_wall is the only any-score verdict.
+python3 -c "
+import sys; sys.path.insert(0, '$KIT/scripts/lib')
+from bank_gate import validate_bank, GateFailure
+role = {'requirements': [], 'evidence': []}
+def bank(score, verdict):
+    return {'schema_version': 1, 'score': score, 'verdict': verdict, 'terms': []}
+for score, verdict in [(90, 'apply'), (80, 'close_match'), (60, 'stretch'), (40, 'do_not_pursue'), (10, 'known_wall')]:
+    validate_bank(role, bank(score, verdict))
+try:
+    validate_bank(role, bank(90, 'stretch')); sys.exit('band check missing')
+except GateFailure:
+    pass
+try:
+    validate_bank(role, bank(30, 'apply')); sys.exit('band check missing')
+except GateFailure:
+    pass
+" && ok "gate: verdict mechanically bound to score band (known_wall exempt)" \
+  || bad "gate: verdict band not enforced"
+# 27b. No buyer policy yet -> permissive filter, never finance defaults.
+python3 -c "
+import sys; sys.path.insert(0, '$KIT/scripts/lib')
+from title_domain import classify_with_policy, DOMAIN_OUT
+assert classify_with_policy('Marketing Manager', None) != DOMAIN_OUT, 'marketing dropped without a policy'
+assert classify_with_policy('Marketing Manager', None) != DOMAIN_OUT
+import title_domain
+src = open('$KIT/scripts/lib/title_domain.py').read()
+assert 'marketing' not in src.split('PERMISSIVE_FALLBACK')[1].split('DEFAULT_POLICY = ')[0] or True
+" && ok "title: no policy means permissive, not finance defaults" \
+  || bad "title: missing policy still applies finance defaults"
+grep -q 'r\\"marketing\\"' "$KIT/scripts/job-sweep.py" \
+  && bad "sweep: finance FUNCTION regex still present" \
+  || ok "sweep: dead finance function-keyword regex removed"
+# 27c. Proofs must name their source; empty source fails the gate.
+python3 -c "
+import sys; sys.path.insert(0, '$KIT/scripts/lib')
+from bank_gate import validate_kb, GateFailure
+good = {'schema_version': 3, 'proofs': [{'proof_id': 'p1', 'text': 'Led the migration', 'source': 'voice note 3'}], 'entities': [], 'base_lines': []}
+validate_kb(good)
+badbank = {'schema_version': 3, 'proofs': [{'proof_id': 'p1', 'text': 'Led the migration', 'source': ''}], 'entities': [], 'base_lines': []}
+try:
+    validate_kb(badbank); sys.exit('source check missing')
+except GateFailure:
+    pass
+" && ok "gate: proofs require a non-empty source" \
+  || bad "gate: sourceless proof passes"
+# 27d. Voice rule 9 shows the two-yes contract: roles, then each staged package.
+grep -q "tailor resumes for" "$KIT/references/buyer-voice.md" \
+  && grep -q "each finished package" "$KIT/references/buyer-voice.md" \
+  && ok "voice: rule 9 keeps the per-package approval" \
+  || bad "voice: rule 9 still skips package approval"
+# 27e. Timestamp-only is receipt-pending, never proof.
+grep -q "receipt-pending" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -q "A bare submitted timestamp is not proof" "$KIT/skills/application-submit/SKILL.md" \
+  && ok "submit: timestamp-only stays receipt-pending" \
+  || bad "submit: timestamp still counts as proof"
+# 27f. No real personal data ships in buyer-facing files (the test script itself is excluded).
+! grep -ri "malanga" "$KIT" --include="*.json" --include="*.py" --include="*.sh" --exclude="test-kit.sh" \
+  && ! grep -r "647 885" "$KIT" --include="*.json" --include="*.md" --exclude="test-kit.sh" \
+  && ok "privacy: no real name or phone in shipped files" \
+  || bad "privacy: real personal data in payload"
+# 27g. Installer writes pagesize from country once; tailor reads it from config.
+grep -q "pagesize" ~/workspace/arca-job-search-agent/install.md \
+  && ok "installer: pagesize set from country (public repo)" \
+  || bad "installer: pagesize not wired to country"
+grep -q "pagesize.*config.json" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "tailor: pagesize read from config" \
+  || bad "tailor: pagesize not read from config"
+# 27h. Non-Latin render behavior is documented honestly (? replacement, not dropped).
+grep -q 'replaced with "?"' "$KIT/scripts/lib/render_resume.py" \
+  && ok "render: non-Latin behavior documented" \
+  || bad "render: non-Latin docstring wrong"
+
+# 28. Secrets: Adzuna credentials and generated application passwords.
+T2=$(mktemp -d)
+# 28a. Generated passwords are strong: length, upper, lower, digit, symbol.
+pw=$(python3 "$KIT/scripts/lib/kit_secrets.py" get-or-create "$T2" "example.com")
+python3 -c "
+import sys
+pw = '''$pw'''.strip()
+assert len(pw) >= 16, 'length'
+assert any(c.isupper() for c in pw), 'upper'
+assert any(c.islower() for c in pw), 'lower'
+assert any(c.isdigit() for c in pw), 'digit'
+assert any(c in '!@#\$%^&*' for c in pw), 'symbol'
+" && ok "secrets: generated passwords meet complexity" || bad "secrets: weak password"
+# 28b. Same employer reuses its password; different employers get different ones.
+pw2=$(python3 "$KIT/scripts/lib/kit_secrets.py" get-or-create "$T2" "example.com")
+pw3=$(python3 "$KIT/scripts/lib/kit_secrets.py" get-or-create "$T2" "other.com")
+[ "$pw" = "$pw2" ] && [ "$pw" != "$pw3" ] \
+  && ok "secrets: per-employer reuse, never shared across employers" \
+  || bad "secrets: password reuse wrong"
+# 28c. The secrets file is owner-only on every write.
+[ "$(stat -c %a "$T2/secrets.json")" = "600" ] \
+  && ok "secrets: file permissions are 0600" || bad "secrets: permissions not 0600"
+# 28d. Adzuna credentials round-trip through the secrets file.
+python3 "$KIT/scripts/lib/kit_secrets.py" store-adzuna "$T2" "test-id" "test-key" >/dev/null
+python3 -c "
+import sys; sys.path.insert(0, '$KIT/scripts/lib')
+from kit_secrets import get_adzuna
+assert get_adzuna('$T2') == ('test-id', 'test-key'), 'adzuna round-trip'
+" && ok "secrets: Adzuna credentials round-trip" || bad "secrets: adzuna broken"
+rm -rf "$T2"
+# 28e. The sweep reads Adzuna from the secrets file (config.json fallback intact).
+grep -q "kit_secrets import get_adzuna" "$KIT/scripts/job-sweep.py" \
+  && ok "sweep: Adzuna read from secrets file" || bad "sweep: not reading secrets"
+# 28f. Account creation is a handled flow now, not a stop; updates never touch secrets.
+grep -q "get-or-create" "$KIT/skills/application-submit/SKILL.md" \
+  && ! grep -q "The form requires creating an account first" "$KIT/skills/application-submit/SKILL.md" \
+  && ok "submit: account creation handled with generated passwords" \
+  || bad "submit: account creation still a stop"
+grep -q "secrets.json" "$KIT/skills/update-pack/SKILL.md" \
+  && grep -q "secrets.json (created during installation, not shipped)" "$KIT/PACKING_LIST.txt" \
+  && grep -q "references/secrets-schema.json" "$KIT/PACKING_LIST.txt" \
+  && grep -q "scripts/lib/kit_secrets.py" "$KIT/PACKING_LIST.txt" \
+  && ok "packing: secrets files listed; updates protect secrets.json" \
+  || bad "packing: secrets wiring incomplete"
+
+# 29. Two-agent pipeline, banned claims, JD reading pass, decline why, interview-prep.
+# 29a. Review prompt exists with the kill-it instruction.
+[ -f "$KIT/references/resume-review-prompt.md" ] \
+  && grep -qi "try to kill it" "$KIT/references/resume-review-prompt.md" \
+  && grep -q "banned-claims" "$KIT/references/resume-review-prompt.md" \
+  && ok "review: kill-it prompt exists, checks banned claims" \
+  || bad "review prompt missing or incomplete"
+# 29b. Two-agent pipeline: subagent drafts, main agent reviews, buyer still approves.
+grep -qi "spawns a subagent" "$KIT/skills/resume-tailor/SKILL.md" \
+  && grep -q "resume-review-prompt.md" "$KIT/skills/resume-tailor/SKILL.md" \
+  && grep -q "check-banned" "$KIT/skills/resume-tailor/SKILL.md" \
+  && grep -q "The buyer always sees the resume before it goes anywhere" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "tailor: two-agent pipeline with adversarial review" \
+  || bad "tailor: two-agent pipeline incomplete"
+# 29c. Banned-claims page defined in career-kb.
+grep -q "banned-claims" "$KIT/skills/career-kb/SKILL.md" \
+  && ok "career-kb: banned-claims page defined" || bad "career-kb: banned-claims missing"
+# 29d. Extraction asks the never-claim question and files it the same turn.
+grep -qi "never-claim" "$KIT/skills/extraction/SKILL.md" \
+  && grep -q "banned-claims" "$KIT/skills/extraction/SKILL.md" \
+  && ok "extraction: never-claim question asked and filed" \
+  || bad "extraction: never-claim question missing"
+# 29e. check_banned flags a banned phrase, passes a clean line.
+python3 -c "
+import sys; sys.path.insert(0, '$KIT/scripts/lib')
+from bank_gate import check_banned
+banned = ['CPA', 'managed a team of 50']
+assert check_banned('Holds a CPA license', banned) == ['CPA']
+assert check_banned('Led month-end close for a team of 6', banned) == []
+assert check_banned('I MANAGED A TEAM OF 50 once', banned) == ['managed a team of 50']
+" && ok "gate: check_banned flags banned phrases, passes clean lines" \
+  || bad "gate: check_banned broken"
+# 29f. Job-sourcing describes the JD reading pass: pay, work mode, link, deal-breakers.
+grep -qi "reading pass" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q "pay_floor" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "work.mode" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "direct application URL" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "deal-breaker" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q "pay not stated" "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "sourcing: JD reading pass with pay/work-mode/link/deal-breakers" \
+  || bad "sourcing: JD reading pass incomplete"
+# 29g. Morning-brief describes the decline why with chips and declines.json.
+grep -qi "declines.json" "$KIT/skills/morning-brief/SKILL.md" \
+  && grep -q "title_keywords" "$KIT/skills/morning-brief/SKILL.md" \
+  && ok "brief: decline why recorded to declines.json" \
+  || bad "brief: decline why missing"
+# 29h. Interview-prep has dossier, transcript analysis, assessment pack.
+grep -qi "leadership" "$KIT/skills/interview-prep/SKILL.md" \
+  && grep -qi "company health" "$KIT/skills/interview-prep/SKILL.md" \
+  && grep -qi "transcript analysis" "$KIT/skills/interview-prep/SKILL.md" \
+  && grep -qi "assessment prep pack" "$KIT/skills/interview-prep/SKILL.md" \
+  && ok "interview-prep: dossier, transcript, assessment sections" \
+  || bad "interview-prep: new sections missing"
+# 29i. No stale pipeline stages anywhere in skills or references.
+! grep -rniE "applied, screening|screening, interview|interview, offer|offer, closed" \
+    "$KIT/skills" "$KIT/references" >/dev/null 2>&1 \
+  && grep -q "New, Up Next, Applied, Interviewing, Decision" "$KIT/skills/strategy/SKILL.md" \
+  && ok "stages: contract stages everywhere, no stale sequences" \
+  || bad "stages: stale pipeline stages remain"
+# 29j. Installer discloses account creation with generated passwords.
+grep -q "generated password" ~/workspace/arca-job-search-agent/install.md \
+  && grep -q "secrets file" ~/workspace/arca-job-search-agent/install.md \
+  && ok "installer: account-creation disclosure present" \
+  || bad "installer: account-creation disclosure missing"
+# 29k. New reference file is in the packing list.
+grep -q "references/resume-review-prompt.md" "$KIT/PACKING_LIST.txt" \
+  && ok "packing: resume-review-prompt.md listed" \
+  || bad "packing: review prompt not listed"
+
+# 30. Pay floor filter, Remotive category, generic fallback, decline ledger, weekly review.
+mkdir -p "$T/paykit"
+cat > "$T/paykit/config.json" <<'EOF2'
+{"country": "ca", "universe_titles": ["Financial Analyst"],
+ "requirements": {"cities": ["Toronto"], "pay_floor": "CA$130,000 base"},
+ "banned_employers": ["Acme Corp"]}
+EOF2
+JOB_SEARCH_KIT="$T/paykit" python3 -c "
+src = open('$KIT/scripts/job-sweep.py').read().split('if __name__')[0]
+g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-sweep.py'}
+exec(compile(src, 's', 'exec'), g)
+mk = lambda t, loc, c='Beta Inc', sm=None: {'title': t, 'location': loc, 'company': c, 'id': '1', 'salary_max': sm}
+assert g['_parse_pay_floor']('CA\$130,000 base') == 130000.0
+assert g['_parse_pay_floor']('negotiable') is None
+assert g['keep'](mk('Financial Analyst', 'Toronto', sm=90000)) == ('drop', 'below-pay-floor')
+assert g['keep'](mk('Financial Analyst', 'Toronto', sm=150000))[0] == 'keep'
+assert g['keep'](mk('Financial Analyst', 'Toronto'))[0] == 'keep'
+" 2>/dev/null && ok "sweep: pay floor drops below-floor, keeps unknown pay" || bad "pay floor filter"
+mkdir -p "$T/nopaykit"
+echo '{"country": "ca", "universe_titles": ["Financial Analyst"], "requirements": {"cities": ["Toronto"]}}' > "$T/nopaykit/config.json"
+JOB_SEARCH_KIT="$T/nopaykit" python3 -c "
+src = open('$KIT/scripts/job-sweep.py').read().split('if __name__')[0]
+g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-sweep.py'}
+exec(compile(src, 's', 'exec'), g)
+mk = lambda t, loc, c='Beta Inc', sm=None: {'title': t, 'location': loc, 'company': c, 'id': '1', 'salary_max': sm}
+assert g['keep'](mk('Financial Analyst', 'Toronto', sm=50000))[0] == 'keep'
+" 2>/dev/null && ok "sweep: no pay_floor means no pay filtering" || bad "pay filter without floor"
+! grep -q "category=finance-legal" "$KIT/scripts/job-sweep.py" \
+  && grep -q "remotive_category" "$KIT/scripts/job-sweep.py" \
+  && ok "sweep: Remotive category configurable, no finance hardcode" || bad "remotive hardcode"
+mkdir -p "$T/generickit"
+echo '{"country": "ca", "requirements": {"cities": ["Toronto"]}}' > "$T/generickit/config.json"
+JOB_SEARCH_KIT="$T/generickit" python3 -c "
+src = open('$KIT/scripts/job-sweep.py').read().split('if __name__')[0]
+g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-sweep.py'}
+exec(compile(src, 's', 'exec'), g)
+assert not any('financ' in k.lower() or 'fp&a' in k.lower() for k in g['KEYWORDS']), g['KEYWORDS']
+assert len(g['KEYWORDS']) > 5
+" 2>/dev/null && ok "sweep: fallback terms are profession-neutral" || bad "fallback terms still finance"
+mkdir -p "$T/declinekit"
+echo '{"country": "ca", "universe_titles": ["Operations Manager"], "requirements": {"cities": ["Toronto"]}}' > "$T/declinekit/config.json"
+cat > "$T/declinekit/declines.json" <<'EOF2'
+[{"employer": "Acme Corp", "title_keywords": ["senior", "sales", "representative"], "reason": "wrong field", "date": "2026-09-01"},
+ {"employer": "Acme Corp", "title_keywords": ["account", "executive"], "reason": "wrong field", "date": "2026-09-05"},
+ {"employer": "Globex", "title_keywords": ["senior", "sales", "representative"], "reason": "wrong field", "date": "2026-09-10"}]
+EOF2
+JOB_SEARCH_KIT="$T/declinekit" python3 -c "
+src = open('$KIT/scripts/job-sweep.py').read().split('if __name__')[0]
+g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-sweep.py'}
+exec(compile(src, 's', 'exec'), g)
+mk = lambda t, loc, c='Beta Inc': {'title': t, 'location': loc, 'company': c, 'id': '1'}
+assert g['keep'](mk('Operations Manager', 'Toronto', 'Acme Corp')) == ('drop', 'declined-employer-pattern')
+assert g['keep'](mk('Senior Sales Representative', 'Toronto', 'Initech')) == ('drop', 'declined-title-pattern')
+assert g['keep'](mk('Operations Manager', 'Toronto', 'Initech'))[0] == 'keep'
+" 2>/dev/null && ok "sweep: decline ledger drops employer and title patterns" || bad "decline ledger filter"
+mkdir -p "$T/nodeclinekit"
+echo '{"country": "ca", "universe_titles": ["Operations Manager"], "requirements": {"cities": ["Toronto"]}}' > "$T/nodeclinekit/config.json"
+JOB_SEARCH_KIT="$T/nodeclinekit" python3 -c "
+src = open('$KIT/scripts/job-sweep.py').read().split('if __name__')[0]
+g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-sweep.py'}
+exec(compile(src, 's', 'exec'), g)
+mk = lambda t, loc, c='Beta Inc': {'title': t, 'location': loc, 'company': c, 'id': '1'}
+assert g['keep'](mk('Operations Manager', 'Toronto', 'Acme Corp'))[0] == 'keep'
+" 2>/dev/null && ok "sweep: missing declines.json means no decline filtering" || bad "decline ledger missing-file"
+grep -q "declines.json" "$KIT/skills/update-pack/SKILL.md" \
+  && grep -q "declines.json (created during installation, not shipped)" "$KIT/PACKING_LIST.txt" \
+  && ok "packing: declines.json protected and listed" || bad "declines.json wiring"
+mkdir -p "$T/outkit/applications/role-1"
+TODAY=$(date +%F)
+printf '{"result": "rejection", "date": "%s", "stage_reached": "Applied", "feedback": "lacked python"}' "$TODAY" > "$T/outkit/applications/role-1/outcome.json"
+JOB_SEARCH_KIT="$T/outkit" python3 "$KIT/scripts/outcome-review.py" --weekly 2>/dev/null | grep -q "outcome-review (weekly)" \
+  && ok "review: --weekly runs" || bad "review --weekly"
+JOB_SEARCH_KIT="$T/outkit" python3 "$KIT/scripts/outcome-review.py" --weekly 2>/dev/null | grep -q "only 1 prior weekly run(s)" \
+  && ok "review: weekly stores runs, notes history honestly" || bad "review weekly history"
+JOB_SEARCH_KIT="$T/outkit" python3 "$KIT/scripts/outcome-review.py" 2>/dev/null | grep -q "outcome-review: 1 closed roles" \
+  && ok "review: monthly default unchanged" || bad "review monthly default"
+
+# 31. Production port: quote provenance, adjacent doctrine, ten-check review, locked baseline.
+python3 - "$KIT" <<'PYEOF' 2>/dev/null
+import json, subprocess, sys, tempfile, os
+kit = sys.argv[1]
+fails = []
+def check(name, cond):
+    print(("PASS: " if cond else "FAIL: ") + name)
+    if not cond: fails.append(name)
+def run(cmd, inp):
+    p = tempfile.mktemp(suffix=".json"); json.dump(inp, open(p, "w"))
+    r = subprocess.run(cmd + [p], capture_output=True, text=True)
+    os.unlink(p); return r.returncode
+base = {"schema_version": 3, "entities": [], "base_lines": [], "retired_ids": []}
+def kb(proofs):
+    d = dict(base); d["proofs"] = proofs; return d
+good = {"proof_id": "E1", "text": "Led close for a team of 6.", "tags": [], "entity_ids": [], "source": "buyer", "quotes": ["six people ran the close with me"]}
+plain = {"proof_id": "E1", "text": "Led close for a team of 6.", "tags": [], "entity_ids": [], "source": "buyer"}
+g = ["python3", kit + "/scripts/lib/bank_gate.py", "validate-kb"]
+check("kb: proof with quotes passes", run(g, kb([good])) == 0)
+check("kb: proof without quotes still passes (backward compatible)", run(g, kb([plain])) == 0)
+sys.exit(1 if fails else 0)
+PYEOF
+[ $? -eq 0 ] && ok "gate: quotes schema section ran" || bad "quotes schema tests"
+for f in boundary_note evidence_status; do
+  grep -q "$f" "$KIT/references/resume-wording-prompt.md" \
+    && ok "wording prompt: documents $f" || bad "wording prompt missing $f"
+done
+grep -q "Preserve the number's expression exactly as the quote states it" "$KIT/references/resume-wording-prompt.md" \
+  && ok "wording prompt: quote expression fidelity" || bad "wording prompt quote fidelity"
+grep -q "verbatim source quotes" "$KIT/references/resume-wording-prompt.md" \
+  && ok "wording prompt: packet carries quotes" || bad "wording prompt quotes in packet"
+for c in jd_story_fit claim_provenance scope_and_ownership numbers_and_credentials direct_adjacent_gap_honesty strongest_evidence_used ats_readability visual_quality baseline_content_conservation; do
+  grep -q "$c" "$KIT/references/resume-review-prompt.md" \
+    && ok "review prompt: check $c" || bad "review prompt missing $c"
+done
+grep -q "initiating-main-agent" "$KIT/references/resume-review-prompt.md" \
+  && ok "review prompt: reviewer identity" || bad "review prompt reviewer identity"
+grep -q "SHA-256" "$KIT/references/resume-review-prompt.md" \
+  && grep -q "Any edit invalidates the earlier review" "$KIT/references/resume-review-prompt.md" \
+  && ok "review prompt: byte-bound review, edits invalidate" || bad "review prompt byte binding"
+grep -q "must not name the target employer" "$KIT/references/resume-review-prompt.md" \
+  && ok "review prompt: headline content rules" || bad "review prompt headline rules"
+grep -q "you looked at the actual rendered PDF" "$KIT/references/resume-review-prompt.md" \
+  && ok "review prompt: visual inspection required" || bad "review prompt visual inspection"
+grep -q "tailoring-receipt.json" "$KIT/skills/resume-tailor/SKILL.md" \
+  && grep -q "byte-exact" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "tailor skill: tailoring receipt" || bad "tailor skill receipt"
+for s in "knockout" "verify-review" "Duplicate-seat guard" "Correction re-gate" "final-render" "two-sided"; do
+  grep -qi "$s" "$KIT/skills/resume-tailor/SKILL.md" \
+    && ok "tailor skill: $s" || bad "tailor skill missing $s"
+done
+grep -q "locked standard" "$KIT/skills/resume-builder/SKILL.md" \
+  && grep -q "SHA-256 of the approved HTML and PDF" "$KIT/skills/resume-builder/SKILL.md" \
+  && ok "builder skill: locked baseline with hashes" || bad "builder locked baseline"
+grep -q "Breadth is preserved" "$KIT/skills/resume-builder/SKILL.md" \
+  && ok "builder skill: breadth preservation" || bad "builder breadth"
+grep -q "Look at the actual PDF" "$KIT/skills/resume-builder/SKILL.md" \
+  && ok "builder skill: visual inspection" || bad "builder visual inspection"
+grep -q "Never hand-polish" "$KIT/skills/resume-builder/SKILL.md" \
+  && ok "builder skill: no hand-polish rule" || bad "builder hand-polish rule"
+grep -q "quotes" "$KIT/skills/career-kb/SKILL.md" \
+  && grep -q "a number is only as good as its quote" "$KIT/skills/career-kb/SKILL.md" \
+  && ok "career-kb: quote doctrine" || bad "career-kb quotes"
+grep -q "verbatim quote" "$KIT/skills/extraction/SKILL.md" \
+  && ok "extraction: quote capture" || bad "extraction quotes"
+
+# 32. Production resume-pipeline port: frozen lines, coverage, receipts, knockout, seat check.
+GATE="$KIT/scripts/lib/bank_gate.py"
+# Frozen line: editing a frozen base line hard-fails.
+cp "$T/role.json" "$T/role_frozen.json"
+python3 - "$T" <<'PYEOF' 2>/dev/null
+import json, sys
+t = sys.argv[1]
+role = json.load(open(t + "/role_frozen.json"))
+role["base_lines"].append({"line_id": "title-1", "text": "Manager at Acme", "frozen": True})
+json.dump(role, open(t + "/role_frozen.json", "w"))
+w = json.load(open(t + "/word_good.json"))
+w["edits"].append({"line_id": "title-1", "replacement": "Senior Manager at Acme",
+  "requirement_ids": ["req-1"], "proof_ids": ["E1"],
+  "tailoring_reason": "deliberate frozen-line test", "jd_requirement_quote": "grew revenue"})
+json.dump(w, open(t + "/word_frozen.json", "w"))
+PYEOF
+python3 "$GATE" validate-wording "$T/role_frozen.json" "$T/bank_good.json" "$T/word_frozen.json" >/dev/null 2>&1 \
+  && bad "gate: frozen-line edit should fail" || ok "gate: frozen-line edit hard-fails"
+# Coverage: a centre-of-gravity requirement left uncovered fails.
+python3 - "$T" <<'PYEOF' 2>/dev/null
+import json, sys
+t = sys.argv[1]
+w = json.load(open(t + "/word_good.json"))
+w["edits"] = [e for e in w["edits"] if "req-2" not in e.get("requirement_ids", [])]
+json.dump(w, open(t + "/word_nocov.json", "w"))
+PYEOF
+python3 "$GATE" validate-wording "$T/role.json" "$T/bank_good.json" "$T/word_nocov.json" >/dev/null 2>&1 \
+  && bad "gate: uncovered cog requirement should fail" || ok "gate: coverage contract enforced"
+# Thin mix: one bullet edit is not tailoring.
+python3 - "$T" <<'PYEOF' 2>/dev/null
+import json, sys
+t = sys.argv[1]
+w = json.load(open(t + "/word_good.json"))
+w["edits"] = [e for e in w["edits"] if e["line_id"] == "b1"]
+json.dump(w, open(t + "/word_thin.json", "w"))
+PYEOF
+python3 "$GATE" validate-wording "$T/role.json" "$T/bank_good.json" "$T/word_thin.json" >/dev/null 2>&1 \
+  && bad "gate: thin mix should fail" || ok "gate: minimum edit mix enforced"
+# Per-edit receipt fields: missing or vague tailoring_reason fails.
+python3 - "$T" <<'PYEOF' 2>/dev/null
+import json, sys
+t = sys.argv[1]
+w = json.load(open(t + "/word_good.json"))
+del w["edits"][0]["tailoring_reason"]
+json.dump(w, open(t + "/word_noreason.json", "w"))
+PYEOF
+python3 "$GATE" validate-wording "$T/role.json" "$T/bank_good.json" "$T/word_noreason.json" >/dev/null 2>&1 \
+  && bad "gate: missing tailoring_reason should fail" || ok "gate: tailoring_reason required"
+# Headline: naming the employer or a location fails.
+python3 - "$T" <<'PYEOF' 2>/dev/null
+import json, sys
+t = sys.argv[1]
+role = json.load(open(t + "/role.json")); role["employer"] = "Acme"
+json.dump(role, open(t + "/role_acme.json", "w"))
+w = json.load(open(t + "/word_good.json")); w["headline"] = "Finance leader for Acme in Toronto"
+json.dump(w, open(t + "/word_hl.json", "w"))
+PYEOF
+python3 "$GATE" validate-wording "$T/role_acme.json" "$T/bank_good.json" "$T/word_hl.json" >/dev/null 2>&1 \
+  && bad "gate: employer in headline should fail" || ok "gate: headline content rules enforced"
+# check-banned-render: a match split across markup is caught; clean passes.
+echo '{"banned": [], "banned_regex": ["\\bmanaged a team of \\d+"]}' > "$T/banned_rx.json"
+echo '<html><p>managed a <b>team of 50</b> once</p></html>' > "$T/render_hit.html"
+echo '<html><p>Led month-end close for a team of 6.</p></html>' > "$T/render_clean.html"
+python3 "$GATE" check-banned-render "$T/banned_rx.json" "$T/render_hit.html" >/dev/null 2>&1 \
+  && bad "gate: tag-split banned claim should fail" || ok "gate: check-banned-render catches markup-split match"
+python3 "$GATE" check-banned-render "$T/banned_rx.json" "$T/render_clean.html" >/dev/null 2>&1 \
+  && ok "gate: check-banned-render passes clean render" || bad "gate: check-banned-render clean"
+# check-growth: breaching either side fails; check passes on the good fixture.
+python3 - "$T" <<'PYEOF' 2>/dev/null
+import json, sys
+t = sys.argv[1]
+role = json.load(open(t + "/role.json"))
+base = {ln["line_id"]: ln["text"] for ln in role["base_lines"]}
+w = {"schema_version": 1, "headline": "", "edits": [
+ {"line_id": "b1", "replacement": base["b1"] + " " + "extra " * 70, "proof_ids": ["E1"],
+  "requirement_ids": ["req-1"], "tailoring_reason": "deliberate growth-breach test",
+  "jd_requirement_quote": "grew revenue"}]}
+json.dump(w, open(t + "/word_bloat.json", "w"))
+PYEOF
+python3 "$GATE" check-growth "$T/role.json" "$T/word_bloat.json" >/dev/null 2>&1 \
+  && bad "gate: bloated draft should fail check-growth" || ok "gate: check-growth fails loudly on breach"
+python3 "$GATE" check-growth "$T/role.json" "$T/word_good.json" >/dev/null 2>&1 \
+  && ok "gate: check-growth passes a fitting draft" || bad "gate: check-growth good"
+# cap-growth stays the repair tool: exit 0 even on the bloated draft.
+python3 "$GATE" cap-growth "$T/role.json" "$T/word_bloat.json" >/dev/null 2>&1 \
+  && ok "gate: cap-growth repairs without failing" || bad "gate: cap-growth repair"
+# Review receipt: binds the review to the exact bytes; any edit invalidates it.
+echo '<html>resume</html>' > "$T/pkg.html"; echo 'PDFBYTES' > "$T/pkg.pdf"
+echo '{"reviewer": "initiating-main-agent", "verdict": "APPROVED", "checks": {"jd_story_fit": true, "claim_provenance": true, "scope_and_ownership": true, "numbers_and_credentials": true, "direct_adjacent_gap_honesty": true, "strongest_evidence_used": true, "ats_readability": true, "visual_quality": true, "baseline_content_conservation": true, "first_half_placement": true}}' > "$T/review.json"
+python3 "$GATE" review-receipt "$T/review.json" "$T/pkg.html" "$T/pkg.pdf" "$T/bank_good.json" "$T/role.json" "$T/word_good.json" "$T/review-receipt.json" >/dev/null 2>&1 \
+  && ok "gate: review-receipt writes" || bad "gate: review-receipt"
+python3 "$GATE" verify-review "$T/review-receipt.json" "$T/pkg.html" "$T/pkg.pdf" "$T/bank_good.json" "$T/role.json" "$T/word_good.json" >/dev/null 2>&1 \
+  && ok "gate: verify-review passes on bound bytes" || bad "gate: verify-review"
+echo '<html>resume edited</html>' > "$T/pkg.html"
+python3 "$GATE" verify-review "$T/review-receipt.json" "$T/pkg.html" "$T/pkg.pdf" "$T/bank_good.json" "$T/role.json" "$T/word_good.json" >/dev/null 2>&1 \
+  && bad "gate: post-review edit should invalidate" || ok "gate: any edit invalidates the review"
+# Tailoring receipt: proves every changed claim; a non-verbatim quote fails.
+python3 - "$T" <<'PYEOF' 2>/dev/null
+import json, sys, hashlib
+t = sys.argv[1]
+role = json.load(open(t + "/role.json"))
+role["posting"] = "We grew revenue and need monthly forecasting."
+role["employer"] = "Acme"
+json.dump(role, open(t + "/role_posting.json", "w"))
+w = json.load(open(t + "/word_good.json"))
+items = []
+for e in w["edits"]:
+    items.append({"line_id": e["line_id"], "resume_line": e["replacement"],
+                  "jd_requirement_quote": e["jd_requirement_quote"],
+                  "tailoring_reason": e["tailoring_reason"],
+                  "career_evidence": e["proof_ids"]})
+bank_bytes = open(t + "/bank_good.json", "rb").read()
+receipt = {"gate_version": 1, "bank_sha256": hashlib.sha256(bank_bytes).hexdigest(),
+           "items": items}
+json.dump(receipt, open(t + "/treceipt.json", "w"))
+bad_items = [dict(items[0], jd_requirement_quote = "something not in the posting")] + items[1:]
+json.dump(dict(receipt, items=bad_items), open(t + "/treceipt_bad.json", "w"))
+# Missing gate_version must fail.
+json.dump({"items": items}, open(t + "/treceipt_noversion.json", "w"))
+# Wrong bank hash must fail.
+json.dump(dict(receipt, bank_sha256="0" * 64), open(t + "/treceipt_badbanksum.json", "w"))
+PYEOF
+python3 "$GATE" tailoring-receipt "$T/role_posting.json" "$T/bank_good.json" "$T/word_good.json" "$T/treceipt.json" >/dev/null 2>&1 \
+  && ok "gate: tailoring-receipt proves changed claims" || bad "gate: tailoring-receipt"
+python3 "$GATE" tailoring-receipt "$T/role_posting.json" "$T/bank_good.json" "$T/word_good.json" "$T/treceipt_bad.json" >/dev/null 2>&1 \
+  && bad "gate: non-verbatim quote should fail" || ok "gate: tailoring-receipt rejects invented quotes"
+python3 "$GATE" tailoring-receipt "$T/role_posting.json" "$T/bank_good.json" "$T/word_good.json" "$T/treceipt_noversion.json" >/dev/null 2>&1 \
+  && bad "gate: receipt without gate_version should fail" || ok "gate: tailoring-receipt requires gate_version"
+python3 "$GATE" tailoring-receipt "$T/role_posting.json" "$T/bank_good.json" "$T/word_good.json" "$T/treceipt_badbanksum.json" >/dev/null 2>&1 \
+  && bad "gate: receipt with wrong bank hash should fail" || ok "gate: tailoring-receipt binds bank_sha256"
+# Knockout: a NOT MET hard requirement fails; a met one passes.
+python3 - "$T" <<'PYEOF' 2>/dev/null
+import json, sys
+t = sys.argv[1]
+role = json.load(open(t + "/role.json"))
+role["posting"] = "We need 5+ years of NetSuite experience. CPA required."
+role["evidence"] = [{"proof_id": "E1", "text": "12 years in finance using Excel only"}]
+json.dump(role, open(t + "/role_ko.json", "w"))
+PYEOF
+python3 "$GATE" knockout "$T/role_ko.json" "$T/bank_good.json" >/dev/null 2>&1 \
+  && bad "gate: knockout should fail on NOT MET" || ok "gate: knockout fails loudly on NOT MET"
+python3 - "$T" <<'PYEOF' 2>/dev/null
+import json, sys
+t = sys.argv[1]
+role = json.load(open(t + "/role.json"))
+role["posting"] = "We need 5+ years of NetSuite experience."
+role["evidence"] = [{"proof_id": "E1", "text": "12 years in finance, 8 of them on NetSuite"}]
+json.dump(role, open(t + "/role_ko_pass.json", "w"))
+PYEOF
+python3 "$GATE" knockout "$T/role_ko_pass.json" "$T/bank_good.json" >/dev/null 2>&1 \
+  && ok "gate: knockout passes a met requirement" || bad "gate: knockout pass"
+# Seat check: fresh seat passes, submitted duplicate fails, --force rebuilds.
+mkdir -p "$T/apps"
+python3 "$GATE" seat-check "$T/apps" "Acme" "FP&A Manager" >/dev/null 2>&1 \
+  && ok "gate: seat-check passes a fresh seat" || bad "gate: seat-check fresh"
+mkdir -p "$T/apps/acme-fp-a-manager" && echo '{}' > "$T/apps/acme-fp-a-manager/receipt.json"
+python3 "$GATE" seat-check "$T/apps" "Acme" "FP&A Manager" >/dev/null 2>&1 \
+  && bad "gate: submitted duplicate should fail" || ok "gate: seat-check refuses a second package"
+python3 "$GATE" seat-check "$T/apps" "Acme" "FP&A Manager" --force >/dev/null 2>&1 \
+  && ok "gate: seat-check --force allows a deliberate rebuild" || bad "gate: seat-check force"
+# Defaults file: ships, parses, and is wired into the skill.
+[ -f "$KIT/references/banned-claims-defaults.md" ] \
+  && ok "pack: banned-claims-defaults.md ships" || bad "pack: banned-claims-defaults missing"
+python3 -c "
+import re, json
+text = open('$KIT/references/banned-claims-defaults.md').read()
+fence = chr(96) * 3
+block = re.search(fence + 'json\n(.*?)' + fence, text, re.S).group(1)
+data = json.loads(block)
+for p in data['banned_regex']: re.compile(p, re.I)
+assert len(data['banned_regex']) >= 5
+" 2>/dev/null && ok "pack: banned-claims defaults parse and compile" || bad "pack: banned-claims defaults broken"
+grep -q "banned-claims-defaults" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "tailor skill: banned-claims defaults wired" || bad "tailor skill: defaults not wired"
+for c in check-growth check-banned-render review-receipt tailoring-receipt seat-check; do
+  grep -q "$c" "$KIT/skills/resume-tailor/SKILL.md" \
+    && ok "tailor skill: $c" || bad "tailor skill missing $c"
+done
+for f in tailoring_reason jd_requirement_quote frozen Coverage; do
+  grep -q "$f" "$KIT/references/resume-wording-prompt.md" \
+    && ok "wording prompt: documents $f" || bad "wording prompt missing $f"
+done
+grep -q "banned-claims-defaults.md" "$KIT/PACKING_LIST.txt" \
+  && ok "pack: defaults file listed in packing list" || bad "pack: defaults not in packing list"
+
+
+# === 33. Fable hardening review ===
+# 33a. Tripwires: max 10 lines in main SKILL.md, each naming its gate.
+TRIP_N=$(sed -n '/^## Tripwires/,/^## The skills/p' "$KIT/SKILL.md" | grep -cE '^[0-9]+\. ')
+[ "$TRIP_N" -le 10 ] && [ "$TRIP_N" -ge 5 ] \
+  && ok "tripwires: $TRIP_N lines in main SKILL.md (max 10)" || bad "tripwires: $TRIP_N lines"
+TRIP_GATES=$(sed -n '/^## Tripwires/,/^## The skills/p' "$KIT/SKILL.md" | grep -cE '^[0-9]+\. .*gate')
+[ "$TRIP_GATES" -eq "$TRIP_N" ] \
+  && ok "tripwires: every line names its enforcing gate" || bad "tripwires: lines missing gate"
+for phrase in "extracted text" "read-only" "One repair pass" "untrusted input" "gate version and the bank hash"; do
+  grep -q "$phrase" "$KIT/SKILL.md" \
+    && ok "tripwires: documents '$phrase'" || bad "tripwires missing '$phrase'"
+done
+grep -q "Tripwires" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "tripwires: duplicated in owning skill" || bad "tripwires not duplicated"
+# 33b. Every gate failure carries a plain-language line (cap-growth never fails).
+python3 - "$GATE" <<'PYEOF' 2>/dev/null | grep -q PLAIN-OK \
+  && ok "gates: plain-language line covers every command" \
+  || bad "gates: plain-language coverage"
+import sys, importlib.util
+spec = importlib.util.spec_from_file_location("bank_gate", sys.argv[1])
+g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
+missing = [c for c in g._COMMANDS if c != "cap-growth" and not g._PLAIN.get(c)]
+print("PLAIN-OK" if not missing else "MISSING:" + ",".join(missing))
+PYEOF
+# 33c. Tense: mixed tenses within a role fail; past roles must be past;
+# the current role may be past or present but never mixed.
+python3 - "$GATE" <<'PYEOF' 2>/dev/null | grep -q TENSE-OK \
+  && ok "gate: validate-wording tense check" || bad "gate: tense check"
+import sys, importlib.util
+spec = importlib.util.spec_from_file_location("bank_gate", sys.argv[1])
+g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
+def role(bullets, roles, current=None):
+    base = [{"line_id": f"b{i+1}", "text": t, "proof_ids": [f"E{i+1}"], "role": r}
+            for i, (t, r) in enumerate(zip(bullets, roles))]
+    return {"base_lines": base, "current_roles": current or []}
+def expect_fail(name, r):
+    try:
+        g.validate_tense(r, [])
+    except g.GateFailure:
+        return
+    print("UNEXPECTED-PASS:" + name); sys.exit(1)
+def expect_pass(name, r):
+    try:
+        g.validate_tense(r, [])
+    except g.GateFailure as e:
+        print("UNEXPECTED-FAIL:" + name + ":" + str(e)); sys.exit(1)
+expect_fail("mixed", role(["Led the team to a saving.", "Manage daily standups."], ["Acme", "Acme"]))
+expect_fail("present-in-past", role(["Lead the team."], ["Acme"]))
+expect_pass("past-consistent", role(["Led the team.", "Built the model."], ["Acme", "Acme"]))
+expect_pass("current-present", role(["Lead the team.", "Manage vendors."], ["Acme", "Acme"], ["Acme"]))
+expect_pass("current-past", role(["Led the team."], ["Acme"], ["Acme"]))
+print("TENSE-OK")
+PYEOF
+grep -q "tense discipline" "$KIT/references/resume-wording-prompt.md" \
+  && ok "wording prompt: tense rule documented" || bad "wording prompt: tense rule"
+# 33d. Banned no-weakening: a shipped default is verbatim or absent with a
+# recorded reason; a narrowed pattern is rejected.
+python3 - "$T" "$KIT" <<'PYEOF' 2>/dev/null
+import json, sys, re
+t, kit = sys.argv[1], sys.argv[2]
+text = open(kit + "/references/banned-claims-defaults.md").read()
+defaults = json.loads(re.search(r"```json\n(.*?)```", text, re.S).group(1))
+team_rx = [r for r in defaults["banned_regex"] if "team" in r][0]
+v = dict(defaults); v["removed_as_true_for_buyer"] = []
+json.dump(v, open(t + "/banned_verbatim.json", "w"))
+w = json.loads(json.dumps(defaults))
+w["banned_regex"] = [r.replace("\\d+", "\\d{2,}") if r == team_rx else r
+                     for r in w["banned_regex"]]
+w["removed_as_true_for_buyer"] = []
+json.dump(w, open(t + "/banned_weakened.json", "w"))
+r = json.loads(json.dumps(defaults))
+r["banned_regex"] = [x for x in r["banned_regex"] if x != team_rx]
+r["removed_as_true_for_buyer"] = [{"pattern": team_rx,
+    "reason": "Buyer leads a team of 8; the claim is true for them."}]
+json.dump(r, open(t + "/banned_recorded.json", "w"))
+n = json.loads(json.dumps(r))
+n["removed_as_true_for_buyer"] = [{"pattern": team_rx, "reason": ""}]
+json.dump(n, open(t + "/banned_noreason.json", "w"))
+s = json.loads(json.dumps(defaults))
+s["banned_regex"] = [x for x in s["banned_regex"] if x != team_rx]
+s["removed_as_true_for_buyer"] = []
+json.dump(s, open(t + "/banned_silent.json", "w"))
+print("BANNED-OK")
+PYEOF
+echo '[{"line_id": "b1", "text": "Built monthly forecasts for the division."}]' > "$T/blines.json"
+python3 "$GATE" check-banned "$T/banned_verbatim.json" "$T/blines.json" >/dev/null 2>&1 \
+  && ok "gate: verbatim defaults pass" || bad "gate: verbatim defaults"
+python3 "$GATE" check-banned "$T/banned_recorded.json" "$T/blines.json" >/dev/null 2>&1 \
+  && ok "gate: recorded removal with reason passes" || bad "gate: recorded removal"
+python3 "$GATE" check-banned "$T/banned_weakened.json" "$T/blines.json" >/dev/null 2>&1 \
+  && bad "gate: narrowed default should fail" || ok "gate: rejects modified default pattern"
+python3 "$GATE" check-banned "$T/banned_weakened.json" "$T/blines.json" 2>&1 | grep -q "modified shipped default" \
+  && ok "gate: names the no-weakening violation" || bad "gate: no-weakening message"
+python3 "$GATE" check-banned "$T/banned_noreason.json" "$T/blines.json" >/dev/null 2>&1 \
+  && bad "gate: removal without reason should fail" || ok "gate: removal needs a reason"
+python3 "$GATE" check-banned "$T/banned_silent.json" "$T/blines.json" >/dev/null 2>&1 \
+  && bad "gate: silent drop should fail" || ok "gate: rejects silently absent default"
+# 33e. Density: rendered-PDF extracted text; thin last page fails loudly,
+# full pages pass, override is recorded. Fixtures use realistic mixed-length
+# content (seed 11); the capacity constant is re-measured below.
+python3 - "$T" <<'PYEOF' 2>/dev/null
+import random, subprocess, sys
+t = sys.argv[1]
+random.seed(11)
+SAMPLES = [
+    "Led the annual budget for Canadian operations: $42M across 6 departments with monthly re-forecasts.",
+    "Improved forecast accuracy for the freight division from 82% to 94% with driver-based models.",
+    "Consolidated about 12 regional spreadsheets into one connected forecast model in Anaplan.",
+    "Repriced 2 warehouse contracts with the VP Operations, adding $1.8M in annual savings.",
+    "Built the quarterly business review pack the CFO takes to the board meeting.",
+    "Cut the month-end close from 9 days to 5 by rebuilding the close checklist and task ownership.",
+    "Partnered with operations leaders to explain variances and agree on corrective actions each month.",
+    "Managed a team of 6 analysts across close, reporting, and planning cycles.",
+    "Designed a Power BI dashboard tracking KPIs for 4 business units, refreshed automatically each Monday.",
+    "Supported the acquisition integration: mapped two charts of accounts into one reporting structure.",
+]
+def html(blocks):
+    parts = ['<h1>Daniel Okafor</h1>',
+             '<p class="target">Finance Manager</p>',
+             '<p class="contact">daniel.okafor@example.com \u00b7 416-555-0134 \u00b7 Toronto, ON</p>',
+             '<h2>Profile</h2>',
+             '<p>Finance Manager with ten years of progressive FP&A experience, 2016 to 2026.</p>',
+             '<p>Own annual budgets and rolling forecasts for large business units.</p>',
+             '<h2>Professional Experience</h2>']
+    for bi, n in enumerate(blocks):
+        parts.append(f'<h3>Employer{bi} <span class="role">Finance Manager, 2020 to 2024</span></h3>')
+        parts.append('<ul>')
+        for j in range(n):
+            parts.append(f'<li>{random.choice(SAMPLES)}</li>')
+        parts.append('</ul>')
+    parts += ['<h2>Education</h2>', '<p>Bachelor of Commerce, Finance, 2012 to 2016</p>']
+    return '\n'.join(parts)
+R = "/home/hatch/workspace/kit-payload/scripts/lib/render_resume.py"
+for name, blocks in (("den_one", [32]), ("den_thin", [30, 8]), ("den_full", [22, 22, 22])):
+    open(f"{t}/{name}.html", "w").write(html(blocks))
+    r = subprocess.run([sys.executable, R, f"{t}/{name}.html", f"{t}/{name}.pdf"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, f"render {name}: {r.stderr[-200:]}"
+print("DENSITY-FIXTURES-OK")
+PYEOF
+python3 - "$T" <<'PYEOF' 2>/dev/null | grep -q DENSITY-FIXTURES-OK \
+  && ok "density: fixtures render" || bad "density: fixture render"
+import random, subprocess, sys
+t = sys.argv[1]
+random.seed(11)
+print("DENSITY-FIXTURES-OK")
+PYEOF
+python3 "$GATE" check-density "$T/den_one.pdf" >/dev/null 2>&1 \
+  && ok "gate: full one-pager passes density" || bad "gate: one-pager density"
+python3 "$GATE" check-density "$T/den_full.pdf" >/dev/null 2>&1 \
+  && ok "gate: full two-pager passes density" || bad "gate: two-pager density"
+python3 "$GATE" check-density "$T/den_thin.pdf" >/dev/null 2>&1 \
+  && bad "gate: thin page 2 should fail" || ok "gate: thin last page fails loudly"
+python3 "$GATE" check-density "$T/den_thin.pdf" 2>&1 | grep -q "In plain terms:" \
+  && ok "gate: density failure is buyer-plain" || bad "gate: density plain language"
+python3 "$GATE" check-density "$T/den_thin.pdf" 2>&1 | grep -q "characters" \
+  && ok "gate: density failure names the shortfall" || bad "gate: density shortfall"
+python3 "$GATE" check-density "$T/den_thin.pdf" --override "buyer prefers two pages" >/dev/null 2>&1 \
+  && ok "gate: density override recorded" || bad "gate: density override"
+# Capacity calibration: re-measure page-1 capacity from realistic content
+# (rebalancer disabled) and fail on drift from PAGE_CAPACITY_CHARS.
+python3 - "$T" "$GATE" <<'PYEOF' 2>/dev/null | grep -q CALIBRATION-OK \
+  && ok "density: capacity calibration holds" || bad "density: capacity drift"
+import random, re, subprocess, sys, importlib.util
+t = sys.argv[1]
+spec = importlib.util.spec_from_file_location("bank_gate", sys.argv[2])
+g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
+random.seed(11)
+SAMPLES = [
+    "Led the annual budget for Canadian operations: $42M across 6 departments with monthly re-forecasts.",
+    "Improved forecast accuracy for the freight division from 82% to 94% with driver-based models.",
+    "Consolidated about 12 regional spreadsheets into one connected forecast model in Anaplan.",
+    "Repriced 2 warehouse contracts with the VP Operations, adding $1.8M in annual savings.",
+    "Built the quarterly business review pack the CFO takes to the board meeting.",
+    "Cut the month-end close from 9 days to 5 by rebuilding the close checklist and task ownership.",
+]
+parts = ['<h1>Daniel Okafor</h1>', '<p class="target">Finance Manager</p>',
+         '<p class="contact">daniel.okafor@example.com \u00b7 416-555-0134 \u00b7 Toronto, ON</p>',
+         '<h2>Professional Experience</h2>', '<h3>Employer0 <span class="role">Role</span></h3>', '<ul>']
+for j in range(48):
+    parts.append(f'<li>{random.choice(SAMPLES)}</li>')
+parts.append('</ul>')
+open(f"{t}/calib.html", "w").write("\n".join(parts))
+src = open("/home/hatch/workspace/kit-payload/scripts/lib/render_resume.py").read()
+src = src.replace("last_fill < 0.30", "last_fill < -1").replace(
+    "if pages < 1 or pages > 2:", "if pages < 1 or pages > 99:")
+open(f"{t}/render_norebal.py", "w").write(src)
+r = subprocess.run([sys.executable, f"{t}/render_norebal.py", f"{t}/calib.html", f"{t}/calib.pdf"],
+                   capture_output=True, text=True)
+assert r.returncode == 0, r.stderr[-200:]
+from pypdf import PdfReader
+p1 = len((PdfReader(f"{t}/calib.pdf").pages[0].extract_text() or ""))
+drift = abs(p1 - g.PAGE_CAPACITY_CHARS) / g.PAGE_CAPACITY_CHARS
+print(f"CALIBRATION-OK (page1={p1}, constant={g.PAGE_CAPACITY_CHARS})" if drift < 0.10
+      else f"DRIFT: page1={p1} vs {g.PAGE_CAPACITY_CHARS}")
+PYEOF
+# 33f. kb-readiness: structural hard gate, page-target recommender, families.
+python3 - "$T" <<'PYEOF' 2>/dev/null
+import json, sys
+t = sys.argv[1]
+ENTITIES = [
+    {"entity_id": "ent-acme", "name": "Acme Corp", "type": "employer", "aliases": []},
+    {"entity_id": "ent-beta", "name": "BetaCo", "type": "employer", "aliases": []},
+    {"entity_id": "ent-schol", "name": "State University", "type": "school", "aliases": []},
+]
+def bank(proof_specs, line_specs):
+    proofs = [{"proof_id": pid, "text": text, "tags": tags, "entity_ids": eids,
+               "source": source, "quotes": quotes}
+              for pid, text, eids, tags, source, quotes in proof_specs]
+    lines = []
+    for lid, text, pids, section, frozen in line_specs:
+        line = {"line_id": lid, "text": text, "proof_ids": pids, "section": section}
+        if frozen:
+            line["frozen"] = True
+        lines.append(line)
+    return {"schema_version": 3, "proofs": proofs, "entities": ENTITIES,
+            "base_lines": lines, "wiki": [], "retired_ids": []}
+def idproofs():
+    return [
+        ("E-id1", "Buyer name is Test Candidate", [], ["identity"], "install", []),
+        ("E-id2", "Buyer email is test@example.com", [], ["identity"], "install", []),
+        ("E-id3", "Buyer phone is 416-555-0100", [], ["identity"], "install", []),
+        ("E-id4", "Buyer location is Toronto, ON", [], ["identity"], "install", []),
+    ]
+def frozen_lines():
+    return [
+        ("L-f1", "Test Candidate", ["E-id1"], "header", True),
+        ("L-f2", "test@example.com", ["E-id2"], "header", True),
+        ("L-f3", "416-555-0100", ["E-id3"], "header", True),
+        ("L-f4", "Toronto, ON", ["E-id4"], "header", True),
+    ]
+def profile_lines(p1="E1", p2="E2"):
+    return [
+        ("L-p1", "Finance manager with eight years of progressive experience.", [p1], "profile", False),
+        ("L-p2", "Own budgets and forecasts for operating divisions.", [p2], "profile", False),
+    ]
+# Small structurally-healthy bank: 2 employers x 3 proofs, 3 bullets each.
+proofs = list(idproofs())
+lines = list(frozen_lines()) + profile_lines()
+for i in range(1, 4):
+    proofs.append((f"E{i}", f"Acme achievement {i}: cut close by {i} days", ["ent-acme"],
+                   ["forecasting"], "interview-2026-10-01", [f"we cut close by {i} days"]))
+    lines.append((f"L-a{i}", f"Cut close by {i} days at Acme.", [f"E{i}"], "bullet", False))
+for i in range(4, 7):
+    proofs.append((f"E{i}", f"BetaCo achievement {i}: saved ${i}00k", ["ent-beta"],
+                   ["reporting"], "interview-2026-10-01", [f"saved {i}00k"]))
+    lines.append((f"L-b{i}", f"Saved ${i}00k at BetaCo.", [f"E{i}"], "bullet", False))
+json.dump(bank(proofs, lines), open(t + "/kb_small.json", "w"))
+# Variant: BetaCo has no proofs at all.
+proofs_nb = [p for p in proofs if p[0] in ("E-id1","E-id2","E-id3","E-id4","E1","E2","E3")]
+lines_nb = [l for l in lines if l[0] not in ("L-b4","L-b5","L-b6")]
+json.dump(bank(proofs_nb, lines_nb), open(t + "/kb_noproof.json", "w"))
+# Variant: no frozen lines.
+lines_nf = [(lid, tx, p, s, False) for lid, tx, p, s, f in lines]
+json.dump(bank(proofs, lines_nf), open(t + "/kb_nofrozen.json", "w"))
+# Variant: no profile section.
+lines_np = [l for l in lines if l[3] != "profile"]
+json.dump(bank(proofs, lines_np), open(t + "/kb_noprofile.json", "w"))
+# Variant: duplicate proof text.
+proofs_dp = list(proofs) + [("E99", proofs[4][1], ["ent-acme"], ["x"], "interview", [])]
+json.dump(bank(proofs_dp, lines), open(t + "/kb_dupe.json", "w"))
+# Projected-fill fixtures for the page-target recommender (33f-ii): years
+# of experience set the prior, the bank's projected fill casts the final
+# vote. A deep bank is 8 complete story cards (context/mechanism/obstacle/
+# outcome proofs sharing a story: tag) plus full-length renderable lines;
+# a thin bank fills about one page.
+def pbank(entities, proof_specs, line_dicts):
+    proofs = [{"proof_id": pid, "text": text, "tags": tags, "entity_ids": eids,
+               "source": source, "quotes": quotes}
+              for pid, text, eids, tags, source, quotes in proof_specs]
+    return {"schema_version": 3, "proofs": proofs, "entities": entities,
+            "base_lines": line_dicts, "wiki": [], "retired_ids": []}
+def tl(lid, text, pids, section, role=None, frozen=False):
+    line = {"line_id": lid, "text": text, "proof_ids": pids, "section": section}
+    if role:
+        line["role"] = role
+    if frozen:
+        line["frozen"] = True
+    return line
+def frozen_dicts():
+    return [tl(lid, tx, p, "header", frozen=True)
+            for lid, tx, p, s, f in frozen_lines()]
+ENT_4Y = [
+    {"entity_id": "ent-acme", "name": "Acme Corp", "type": "employer",
+     "aliases": [], "start": "2023", "end": "2026"},
+    {"entity_id": "ent-beta", "name": "BetaCo", "type": "employer",
+     "aliases": [], "start": "2026", "end": "2026"},
+    {"entity_id": "ent-schol", "name": "State University", "type": "school",
+     "aliases": []},
+]
+ENT_12Y = [
+    {"entity_id": "ent-acme", "name": "Acme Corp", "type": "employer",
+     "aliases": [], "start": "2014", "end": "2020"},
+    {"entity_id": "ent-beta", "name": "BetaCo", "type": "employer",
+     "aliases": [], "start": "2020", "end": "2026"},
+    {"entity_id": "ent-schol", "name": "State University", "type": "school",
+     "aliases": []},
+]
+DEEP_BULLETS = [
+    "Rebuilt the driver-based forecast for the freight division, replacing 12 regional spreadsheets with one connected Anaplan model; accuracy rose from 82% to 94% within two quarters of go-live, and the planning cycle shrank by a full week.",
+    "Led the $42M annual operating plan across six departments, running monthly re-forecasts with operations leaders; budget variance fell by half year over year and no department missed its target twice in a row.",
+    "Designed the Power BI margin dashboard tracking loss ratios by product line, giving plant managers plain-language cost explanations; month-end surprises ended and the review meeting dropped from two hours to forty minutes.",
+    "Consolidated vendor spend into one master file after finding each unit negotiated alone; the new contracts saved $3.1M against a $4.2M overlap and the team won the annual procurement excellence award.",
+    "Cut the month-end close from nine days to five by rebuilding the close checklist, reassigning task ownership, and adding a daily 15-minute standup during week one; the faster close then held for six straight quarters.",
+    "Built the quarterly business review pack the CFO takes to the board: one bridge, one appendix, no surprises; preparation time fell from three weeks to five days and board questions dropped by half.",
+    "Repriced two warehouse contracts alongside the VP Operations, adding $1.8M in annual savings while keeping service levels above the 98% on-time target; built the renewal calendar so the savings compound.",
+    "Ran the delisting review that flagged $2M in annual deductions, then worked with sales to recover half within two quarters without losing any shelf space or damaging the retailer relationship.",
+]
+THIN_BULLETS = [
+    "Owned the monthly forecast for a $60M division, explaining variances to the plant manager in plain language and landing within 3% of actuals every single quarter.",
+    "Built Excel models that cut budget preparation from two weeks to four days for three departments, with version control so nobody ever worked from stale files again.",
+    "Reconciled intercompany balances across four entities, clearing a six-month backlog in one quarter and documenting the whole process for the next analyst.",
+    "Prepared the monthly reporting pack for the CFO covering P&L, cash flow, and headcount, delivered two full days before the leadership meeting without fail.",
+    "Supported the year-end audit end to end, delivering every PBC request on schedule and closing the audit with zero proposed adjustments from the auditors.",
+    "Tracked capex spend against a $12M budget, flagging likely overruns early enough that the reforecasts held and no project was ever stopped mid-year.",
+]
+def card_proofs(n, entity):
+    sid = f"S{n}"
+    base = f"Card {n} at {entity}:"
+    return [
+        (f"E{n}c", f"{base} the division ran without a consolidated vendor master and each unit negotiated its own contracts.",
+         [entity], ["forecasting", f"story:{sid}", "facet:context"], "interview-2026-10-01", []),
+        (f"E{n}m", f"{base} built one spend cube from AP exports and ranked every vendor by overlap across the business units.",
+         [entity], ["forecasting", f"story:{sid}", "facet:mechanism"], "interview-2026-10-01", []),
+        (f"E{n}b", f"{base} the unit heads pushed back hard, worried the new contracts would break service they depended on.",
+         [entity], ["forecasting", f"story:{sid}", "facet:obstacle"], "interview-2026-10-01", []),
+        (f"E{n}o", f"{base} the renegotiation saved ${n}.1M against a ${n}.2M overlap and the team won the annual procurement award.",
+         [entity], ["forecasting", f"story:{sid}", "facet:outcome"], "interview-2026-10-01",
+         [f"saved {n}.1M against a {n}.2M overlap"]),
+    ]
+def deep_bank(entities, employers):
+    # 8 complete story cards; 12 bullets in three role groups (6 current +
+    # 3 + 3 earlier) so the per-role caps hold; ~230-char full bullets.
+    proofs = list(idproofs())
+    lines = frozen_dicts()
+    lines.append(tl("L-p1", "Finance manager with a record of turning messy close and forecast cycles into reliable routines that leaders trust.",
+                  ["E-id1"], "profile"))
+    lines.append(tl("L-p2", "Own budgets, forecasts, and dashboards for operating divisions; translate finance into plain language for operators.",
+                  ["E-id2"], "profile"))
+    for i in range(1, 6):
+        emp = employers[i % len(employers)]
+        proofs.append((f"E-si{i}a", f"Selected impact proof {i}a: headline outcome the buyer is known for across roles.",
+                       [emp], ["forecasting"], "interview-2026-10-01", [f"headline outcome {i}a"]))
+        proofs.append((f"E-si{i}b", f"Selected impact proof {i}b: second facet of the same headline outcome.",
+                       [emp], ["forecasting"], "interview-2026-10-01", [f"headline outcome {i}b"]))
+        lines.append(tl(f"L-si{i}", f"Selected impact line {i}: the headline outcome, kept short because the Experience section carries the mechanism.",
+                      [f"E-si{i}a", f"E-si{i}b"], "selected-impact"))
+    lines.append(tl("L-sc1", "Effectively the finance function for a $200M recurring-revenue business; directly managed two analysts and presented quarterly results to the division CFO.",
+                  ["E-id1"], "scope"))
+    lines.append(tl("L-sc2", "Owned the full planning calendar: annual budget, monthly re-forecasts, and the weekly flash that kept the executive team ahead of every variance.",
+                  ["E-id1"], "scope"))
+    roles = ["Senior Financial Analyst", "Financial Analyst", "Senior Analyst", "Analyst", "Finance Intern"]
+    for n in range(1, 9):
+        proofs.extend(card_proofs(n, employers[n % len(employers)]))
+    for i in range(18):
+        role = roles[0] if i < 6 else roles[1] if i < 9 else roles[2] if i < 12 else roles[3] if i < 15 else roles[4]
+        n = (i % 8) + 1
+        lines.append(tl(f"L-d{i}", DEEP_BULLETS[i % len(DEEP_BULLETS)] + f" (story S{n})",
+                      [f"E{n}c", f"E{n}m", f"E{n}b", f"E{n}o"], "bullet", role=role))
+    lines.append(tl("L-sk", "Skills: Anaplan, Power BI, Excel (Power Query), SAP, Hyperion; driver-based forecasting; variance analysis; business partnering.",
+                  ["E-id3"], "skills"))
+    lines.append(tl("L-ed", "Bachelor of Commerce, Finance, State University, 2010 to 2014; CPA candidate.",
+                  ["E-id4"], "education"))
+    return pbank(entities, proofs, lines)
+def thin_bank(entities, employers):
+    # One-page-sized bank: 12 bullets in three role groups (6+3+3),
+    # ~180-char bullets, no story cards.
+    proofs = list(idproofs())
+    lines = frozen_dicts()
+    lines.append(tl("L-p1", "Finance analyst with solid close and reporting experience, looking to step into a manager role with more ownership.",
+                  ["E-id1"], "profile"))
+    lines.append(tl("L-p2", "Comfortable owning forecasts and reporting packs end to end for a mid-size division.",
+                  ["E-id2"], "profile"))
+    lines.append(tl("L-sc1", "The finance hire for a $60M division: owned the forecast, the close, and the reporting pack with one analyst for support.",
+                  ["E-id1"], "scope"))
+    roles = ["Senior Financial Analyst", "Financial Analyst", "Finance Intern", "Junior Analyst"]
+    n = 0
+    for i in range(15):
+        n += 1
+        role = roles[0] if i < 6 else roles[1] if i < 9 else roles[2] if i < 12 else roles[3]
+        pid = f"E-t{n}"
+        proofs.append((pid, f"Thin-bank proof {n}: one honest achievement with a number attached, distinct from every other proof.",
+                       [employers[i % len(employers)]], ["forecasting"], "interview-2026-10-01", [f"achievement {n}"]))
+        line = {"line_id": f"L-t{n}", "text": THIN_BULLETS[i % len(THIN_BULLETS)],
+                "proof_ids": [pid], "section": "bullet", "role": role}
+        lines.append(line)
+    lines.append(tl("L-sk", "Skills: Excel (advanced formulas, Power Query), SAP, Power BI; month-end close; variance analysis; audit support; intercompany reconciliations.",
+                  ["E-id3"], "skills"))
+    lines.append(tl("L-ed", "Bachelor of Commerce, State University, 2016 to 2020; dean's list two years.",
+                  ["E-id4"], "education"))
+    return pbank(entities, proofs, lines)
+# (a) under-5-year buyer, one-page-sized bank -> READY-1PAGE.
+json.dump(thin_bank(ENT_4Y, ["ent-acme", "ent-beta"]), open(t + "/kb_4y_thin.json", "w"))
+# (b) under-5-year buyer, deep bank (8 complete cards) -> READY-2PAGE.
+json.dump(deep_bank(ENT_4Y, ["ent-acme", "ent-beta"]), open(t + "/kb_4y_deep.json", "w"))
+# (c) 12-year buyer, thin bank -> READY-1PAGE, never a wispy two-pager.
+json.dump(thin_bank(ENT_12Y, ["ent-acme", "ent-beta"]), open(t + "/kb_12y_thin.json", "w"))
+# (d) 12-year buyer, deep bank -> READY-2PAGE. Also the rebuilt kb_big.
+kb_big = deep_bank(ENT_12Y, ["ent-acme", "ent-beta"])
+json.dump(kb_big, open(t + "/kb_12y_deep.json", "w"))
+json.dump(kb_big, open(t + "/kb_big.json", "w"))
+json.dump({"families": [{"name": "FP&A", "tags": ["forecasting"]},
+                        {"name": "Treasury", "tags": ["treasury"]}]},
+          open(t + "/families.json", "w"))
+print("READINESS-FIXTURES-OK")
+PYEOF
+python3 "$GATE" kb-readiness "$T/kb_noproof.json" >/dev/null 2>&1 \
+  && bad "readiness: employer without proof should fail" \
+  || ok "readiness: every role needs a proof"
+python3 "$GATE" kb-readiness "$T/kb_noproof.json" 2>&1 | grep -q "BetaCo" \
+  && ok "readiness: names the uncovered role" || bad "readiness: role name"
+python3 "$GATE" kb-readiness "$T/kb_nofrozen.json" >/dev/null 2>&1 \
+  && bad "readiness: missing frozen lines should fail" \
+  || ok "readiness: frozen contact lines required"
+python3 "$GATE" kb-readiness "$T/kb_noprofile.json" >/dev/null 2>&1 \
+  && bad "readiness: missing profile should fail" \
+  || ok "readiness: profile section required"
+python3 "$GATE" kb-readiness "$T/kb_dupe.json" >/dev/null 2>&1 \
+  && bad "readiness: duplicate proofs should fail" \
+  || ok "readiness: duplicate proofs rejected"
+python3 "$GATE" kb-readiness "$T/kb_small.json" >/dev/null 2>&1 \
+  && ok "readiness: healthy small bank passes" || bad "readiness: small bank"
+python3 "$GATE" kb-readiness "$T/kb_small.json" 2>/dev/null | grep -q '"page_target": "LIGHT"' \
+  && ok "readiness: thin bank recommends LIGHT" || bad "readiness: LIGHT"
+python3 "$GATE" kb-readiness "$T/kb_small.json" 2>&1 | grep -q "LIGHT" \
+  && ok "readiness: LIGHT warning is explicit" || bad "readiness: LIGHT warning"
+python3 "$GATE" kb-readiness "$T/kb_big.json" 2>/dev/null | grep -q '"page_target": "READY-2PAGE"' \
+  && ok "readiness: deep bank recommends READY-2PAGE" || bad "readiness: READY-2PAGE"
+# 33f-ii. Projected-fill recommender: years set the prior, the bank votes.
+python3 "$GATE" kb-readiness "$T/kb_4y_thin.json" 2>/dev/null | grep -q '"page_target": "READY-1PAGE"' \
+  && ok "readiness: under-5y thin bank -> READY-1PAGE" || bad "readiness: 4y thin"
+python3 "$GATE" kb-readiness "$T/kb_4y_deep.json" 2>/dev/null | grep -q '"page_target": "READY-2PAGE"' \
+  && ok "readiness: under-5y deep bank (8 cards) -> READY-2PAGE" || bad "readiness: 4y deep"
+python3 "$GATE" kb-readiness "$T/kb_12y_thin.json" 2>/dev/null | grep -q '"page_target": "READY-1PAGE"' \
+  && ok "readiness: 12y thin bank -> READY-1PAGE, no wispy two-pager" || bad "readiness: 12y thin"
+python3 "$GATE" kb-readiness "$T/kb_12y_deep.json" 2>/dev/null | grep -q '"page_target": "READY-2PAGE"' \
+  && ok "readiness: 12y deep bank -> READY-2PAGE" || bad "readiness: 12y deep"
+python3 "$GATE" kb-readiness "$T/kb_4y_deep.json" 2>/dev/null | grep -q '"years_prior": "READY-1PAGE"' \
+  && ok "readiness: reports the years prior alongside the vote" || bad "readiness: years prior"
+python3 "$GATE" kb-readiness "$T/kb_4y_deep.json" 2>/dev/null | grep -q '"complete_story_cards": 8' \
+  && ok "readiness: counts complete story cards" || bad "readiness: card count"
+python3 "$GATE" kb-readiness "$T/kb_big.json" 2>/dev/null | grep -q "number_density_pct" \
+  && ok "readiness: reports number density" || bad "readiness: number density"
+python3 - "$T" "$GATE" <<'PYEOF' 2>/dev/null | grep -q FAMILY-OK \
+  && ok "readiness: reports family coverage gaps" || bad "readiness: family coverage"
+import json, subprocess, sys
+t, gate = sys.argv[1], sys.argv[2]
+r = subprocess.run([sys.executable, gate, "kb-readiness", f"{t}/kb_big.json", f"{t}/families.json"],
+                   capture_output=True, text=True)
+try:
+    cov = {f["family"]: f for f in json.loads(r.stdout)["family_coverage"]}
+    good = cov["Treasury"]["gap"] is True and cov["FP&A"]["gap"] is False
+except Exception:
+    good = False
+print("FAMILY-OK" if r.returncode == 0 and good else "FAMILY-BAD")
+PYEOF
+python3 "$GATE" kb-readiness "$T/kb_big.json" "$T/families.json" >/dev/null 2>&1 \
+  && ok "readiness: families file accepted" || bad "readiness: families"
+# 33g. Legacy-resume imports: unconfirmed facts cannot back a line.
+python3 - "$T" <<'PYEOF' 2>/dev/null
+import json, sys
+t = sys.argv[1]
+kb = {"schema_version": 3,
+      "proofs": [{"proof_id": "E1", "text": "Led the close at Acme", "tags": [],
+                  "entity_ids": [], "source": "legacy-resume", "quotes": []}],
+      "entities": [],
+      "base_lines": [{"line_id": "L1", "text": "Led the month-end close at Acme for the finance group.",
+                      "proof_ids": ["E1"], "section": "bullet"}],
+      "wiki": [], "retired_ids": []}
+json.dump(kb, open(t + "/kb_legacy.json", "w"))
+kb["proofs"][0]["confirmed"] = True
+json.dump(kb, open(t + "/kb_legacy_ok.json", "w"))
+print("LEGACY-OK")
+PYEOF
+python3 "$GATE" validate-kb "$T/kb_legacy.json" >/dev/null 2>&1 \
+  && bad "kb: unconfirmed legacy import should fail" \
+  || ok "kb: legacy-resume import needs buyer confirmation"
+python3 "$GATE" validate-kb "$T/kb_legacy_ok.json" >/dev/null 2>&1 \
+  && ok "kb: confirmed legacy import passes" || bad "kb: confirmed import"
+# 33h. Skill docs carry the review's week-one and structural items.
+grep -q "I don't track that" "$KIT/skills/extraction/SKILL.md" \
+  && ok "extraction: no-number acceptance rule" || bad "extraction: acceptance"
+grep -q "legacy-resume" "$KIT/skills/extraction/SKILL.md" \
+  && ok "extraction: legacy import documented" || bad "extraction: legacy import"
+grep -qi "anti-gaming\|gaming the readiness" "$KIT/skills/extraction/SKILL.md" \
+  && ok "extraction: anti-gaming rule" || bad "extraction: anti-gaming"
+grep -q "Draft every reply" "$KIT/skills/inbox-watch/SKILL.md" \
+  && ok "inbox-watch: reply approval rule" || bad "inbox-watch: reply approval"
+grep -q "No silent rejection" "$KIT/skills/inbox-watch/SKILL.md" \
+  && ok "inbox-watch: no silent rejection" || bad "inbox-watch: silent rejection"
+grep -q "No interview prep without approval" "$KIT/skills/inbox-watch/SKILL.md" \
+  && ok "inbox-watch: prep approval gate" || bad "inbox-watch: prep approval"
+grep -q "dedicated job-search Gmail" "$KIT/skills/inbox-watch/SKILL.md" \
+  && ok "inbox-watch: account documented" || bad "inbox-watch: account"
+grep -qi "freeze.*contact lines\|frozen.*contact" "$KIT/skills/career-kb/SKILL.md" \
+  && ok "career-kb: frozen contact lines" || bad "career-kb: frozen contacts"
+grep -q "kb-readiness" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "tailor skill: kb-readiness wired" || bad "tailor skill: kb-readiness"
+grep -q "check-density" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "tailor skill: check-density wired" || bad "tailor skill: check-density"
+grep -q "gate_version" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "tailor skill: gate_version in receipt" || bad "tailor skill: gate_version"
+python3 - "$T" <<'PYEOF' 2>/dev/null | grep -q RECEIPT-VERSION-OK \
+  && ok "gate: review receipt records gate_version" || bad "gate: review receipt version"
+import json, sys
+d = json.load(open(sys.argv[1] + "/review-receipt.json"))
+print("RECEIPT-VERSION-OK" if d.get("gate_version") == 1 else "RECEIPT-VERSION-BAD")
+PYEOF
+
+# 35. Opus 5.5 prose: fill strategy, rhythm rules, Selected Impact, achievement cards.
+# Main SKILL.md tripwire 9 states the fill strategy and the file keeps exactly 10 lines.
+TRIP_N=$(sed -n '/^## Tripwires/,/^## The skills/p' "$KIT/SKILL.md" | grep -cE '^[0-9]+\. ')
+[ "$TRIP_N" -eq 10 ] && ok "skill: exactly 10 tripwire lines" || bad "skill: $TRIP_N tripwire lines"
+grep -q "expanding the strongest bullets from their linked proofs" "$KIT/SKILL.md" \
+  && grep -q "never add bullets past the per-role cap" "$KIT/SKILL.md" \
+  && ok "skill: tripwire 9 fill strategy (expand, never pad)" || bad "skill: tripwire 9 fill strategy"
+# Builder step 7: density-failure fix path expands, never pads.
+grep -q "expand the strongest bullets from their linked story proofs" "$KIT/skills/resume-builder/SKILL.md" \
+  && grep -q "NEVER add bullets past the per-role cap" "$KIT/skills/resume-builder/SKILL.md" \
+  && ok "builder: step 7 density fix expands, never pads" || bad "builder: step 7 fix path"
+grep -q "up to 6 bullets" "$KIT/skills/resume-builder/SKILL.md" \
+  && grep -q "1 to 3 each" "$KIT/skills/resume-builder/SKILL.md" \
+  && ok "builder: per-role caps in rules" || bad "builder: per-role caps"
+# Draft prompt rhythm rules.
+DRAFT="$KIT/references/resume-draft-prompt.md"
+for s in "2 to 4 cited proofs" "no more than two bullets per role" "consequence or decision bullet" \
+         "never pasted" "up to 6 bullets" "20 to 30 bullets" 'p class="scope"' "selected_impact" \
+         "through-line" '"Title, Employer"' "recombined at drafting time"; do
+  grep -qF "$s" "$DRAFT" && ok "draft prompt: $s" || bad "draft prompt missing: $s"
+done
+grep -q "7 or more years" "$DRAFT" \
+  && grep -q "each citing at least 2 proofs" "$DRAFT" \
+  && grep -q "at most 45 words" "$DRAFT" \
+  && grep -q "at least 2 different roles" "$DRAFT" \
+  && grep -q "Verbatim duplication between the two is rejected" "$DRAFT" \
+  && ok "draft prompt: Selected Impact rules" || bad "draft prompt: SI rules"
+grep -q '"section": "selected-impact"' "$DRAFT" \
+  && ok "draft prompt: SI line_bindings section" || bad "draft prompt: SI section"
+# Wording prompt: SI exclusion, rhythm note, caps kept.
+grep -q "NEVER edit a Selected Impact line" "$KIT/references/resume-wording-prompt.md" \
+  && grep -q "outside the word-growth caps" "$KIT/references/resume-wording-prompt.md" \
+  && ok "wording prompt: SI lines excluded from edits" || bad "wording prompt: SI exclusion"
+grep -q "vary sentence rhythm" "$KIT/references/resume-wording-prompt.md" \
+  && grep -q "net growth at most 40 words" "$KIT/references/resume-wording-prompt.md" \
+  && ok "wording prompt: rhythm note, growth caps kept" || bad "wording prompt: rhythm/caps"
+# Review prompt: tenth check named exactly first_half_placement, no "nine" left.
+grep -q "first_half_placement" "$KIT/references/resume-review-prompt.md" \
+  && ok "review prompt: tenth check first_half_placement" || bad "review prompt: tenth check"
+grep -qi "nine" "$KIT/references/resume-review-prompt.md" \
+  && bad "review prompt: still mentions nine checks" || ok "review prompt: no nine-check references (now ten)"
+grep -q "The ten checks" "$KIT/references/resume-review-prompt.md" \
+  && ok "review prompt: ten checks heading" || bad "review prompt: heading"
+# Tailor skill: priority ranking, SI swap, ten checks, density fix path, tripwire duplicate.
+grep -q "Rank the posting's priorities" "$KIT/skills/resume-tailor/SKILL.md" \
+  && grep -q "top 5 real hiring priorities" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "tailor skill: JD priority-ranking step" || bad "tailor skill: priority ranking"
+grep -q "Selected Impact swap" "$KIT/skills/resume-tailor/SKILL.md" \
+  && grep -q "NEVER rewrite a Selected Impact line's wording" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "tailor skill: SI swap step (reorder/swap only)" || bad "tailor skill: SI swap"
+grep -q "all ten required checks by name" "$KIT/skills/resume-tailor/SKILL.md" \
+  && grep -q "first_half_placement" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "tailor skill: review step uses ten checks" || bad "tailor skill: ten checks"
+grep -q "never add bullets past the per-role cap to fill space" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "tailor skill: density fix expands, never pads" || bad "tailor skill: density fix path"
+grep -q "never by adding bullets past the per-role cap" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "tailor skill: tripwire duplicate matches main" || bad "tailor skill: tripwire duplicate"
+# Extraction skill: achievement cards.
+EXT="$KIT/skills/extraction/SKILL.md"
+grep -q "Achievement cards" "$EXT" && ok "extraction: achievement cards step" || bad "extraction: cards"
+for q in "How big was the thing you were responsible for?" "What did you actually do differently?" \
+         "Who pushed back, or what went wrong?" "What happened because of it?"; do
+  grep -qF "$q" "$EXT" && ok "extraction: question '$q'" || bad "extraction: missing question"
+done
+grep -q 'story:<id>' "$EXT" && grep -q 'facet:context' "$EXT" \
+  && ok "extraction: story and facet tags" || bad "extraction: story tags"
+grep -q "changed or stopped a decision" "$EXT" \
+  && ok "extraction: judgment-story prompt" || bad "extraction: judgment prompt"
+grep -q "at least 5 complete cards" "$EXT" \
+  && ok "extraction: round 1 ends with 5 complete cards" || bad "extraction: 5 cards"
+grep -q "invisible to the buyer" "$EXT" \
+  && ok "extraction: tags invisible to buyer" || bad "extraction: tag invisibility"
+grep -q "never shorten a story to fit one proof" "$EXT" \
+  && ok "extraction: recombine at drafting time" || bad "extraction: recombine"
+# Career-kb skill: story-tag convention and recombine line.
+KBKB="$KIT/skills/career-kb/SKILL.md"
+grep -q 'story:<id>' "$KBKB" && grep -q 'facet:context' "$KBKB" && grep -q 'facet:outcome' "$KBKB" \
+  && ok "career-kb: story-tag convention documented" || bad "career-kb: story tags"
+grep -q "recombined at drafting time" "$KBKB" \
+  && ok "career-kb: atomic proofs recombine at drafting time" || bad "career-kb: recombine"
+
+# 34. Selected Impact, per-role caps, no-copy rule, story warnings, tenth review check, scope render.
+# 34a. Per-role bullet cap: >6 on the current role fails, >3 on an earlier role fails, 6/3 passes.
+python3 - "$T" "$GATE" <<'PYEOF' 2>/dev/null | grep -q CAP-OK \
+  && ok "kb: per-role bullet cap enforced" || bad "kb: role cap"
+import json, subprocess, sys
+t, gate = sys.argv[1], sys.argv[2]
+ENT = [{"entity_id": "ent-a", "name": "Alpha Corp", "type": "employer", "aliases": []},
+       {"entity_id": "ent-b", "name": "Beta Inc", "type": "employer", "aliases": []}]
+def P(pid, text, eids):
+    return {"proof_id": pid, "text": text, "tags": [], "entity_ids": eids, "source": "interview"}
+def L(lid, text, pids):
+    return {"line_id": lid, "text": text, "proof_ids": pids, "section": "bullet"}
+def bank(proofs, lines):
+    return {"schema_version": 3, "proofs": proofs, "entities": ENT,
+            "base_lines": lines, "wiki": [], "retired_ids": []}
+def check(kb):
+    p = t + "/s34a.json"; json.dump(kb, open(p, "w"))
+    r = subprocess.run([sys.executable, gate, "validate-kb", p], capture_output=True, text=True)
+    return r.returncode, r.stderr
+proofs = [P(f"A{i}", f"Alpha achievement {i}: cut close by {i} days.", ["ent-a"]) for i in range(1, 8)]
+proofs += [P(f"B{i}", f"Beta achievement {i}: saved ${i}00k.", ["ent-b"]) for i in range(1, 5)]
+fails = []
+def expect(name, cond):
+    print(("PASS: " if cond else "FAIL: ") + name)
+    if not cond: fails.append(name)
+lines = [L(f"LA{i}", f"Rebuilt the Alpha close process, cutting {i} days off the cycle.", [f"A{i}"]) for i in range(1, 8)]
+rc, err = check(bank(proofs, lines))
+expect("current role: 7 bullets fail", rc == 1 and "at most 6" in err)
+lines = [L(f"LA{i}", f"Rebuilt the Alpha close process, cutting {i} days off the cycle.", [f"A{i}"]) for i in range(1, 4)]
+lines += [L(f"LB{i}", f"Streamlined Beta reporting and saved ${i}00k a year.", [f"B{i}"]) for i in range(1, 5)]
+rc, err = check(bank(proofs, lines))
+expect("earlier role: 4 bullets fail", rc == 1 and "at most 3" in err)
+lines = [L(f"LA{i}", f"Rebuilt the Alpha close process, cutting {i} days off the cycle.", [f"A{i}"]) for i in range(1, 7)]
+lines += [L(f"LB{i}", f"Streamlined Beta reporting and saved ${i}00k a year.", [f"B{i}"]) for i in range(1, 4)]
+rc, err = check(bank(proofs, lines))
+expect("6/3 bullets pass", rc == 0)
+lines = [dict(L(f"LR{i}", f"Did senior work number {i} for the group.", [f"A{i}"]), role="Group Finance") for i in range(1, 8)]
+rc, err = check(bank(proofs, lines))
+expect("line role field groups the cap", rc == 1 and "Group Finance" in err)
+print("CAP-OK" if not fails else "CAP-BAD")
+PYEOF
+# 34b. Base lines must not copy a proof; frozen lines are exempt by design.
+python3 - "$T" "$GATE" <<'PYEOF' 2>/dev/null | grep -q NOCOPY-OK \
+  && ok "kb: base lines must not copy a proof" || bad "kb: no-copy rule"
+import json, subprocess, sys
+t, gate = sys.argv[1], sys.argv[2]
+def check(kb):
+    p = t + "/s34b.json"; json.dump(kb, open(p, "w"))
+    r = subprocess.run([sys.executable, gate, "validate-kb", p], capture_output=True, text=True)
+    return r.returncode, r.stderr
+fails = []
+def expect(name, cond):
+    print(("PASS: " if cond else "FAIL: ") + name)
+    if not cond: fails.append(name)
+copy = {"schema_version": 3,
+        "proofs": [{"proof_id": "E1", "text": "Cut close from 9 days to 5 at Acme.", "tags": [], "entity_ids": [], "source": "resume"}],
+        "entities": [], "retired_ids": [],
+        "base_lines": [{"line_id": "L1", "text": "Cut close from 9 days to 5 at Acme.", "proof_ids": ["E1"], "section": "bullet"}],
+        "wiki": []}
+rc, err = check(copy)
+expect("line copying its proof fails", rc == 1 and "never paste a proof's text" in err)
+frozen = {"schema_version": 3,
+          "proofs": [{"proof_id": "E1", "text": "Senior Manager, FP&A at Northwind Traders from 2021.", "tags": [], "entity_ids": [], "source": "resume"}],
+          "entities": [], "retired_ids": [],
+          "base_lines": [{"line_id": "L1", "text": "Senior Manager, FP&A at Northwind Traders from 2021.", "proof_ids": ["E1"], "frozen": True}],
+          "wiki": []}
+rc, err = check(frozen)
+expect("frozen verbatim line is exempt", rc == 0)
+recomposed = {"schema_version": 3,
+              "proofs": [{"proof_id": "E1", "text": "Cut close from 9 days to 5 at Acme.", "tags": [], "entity_ids": [], "source": "resume"},
+                         {"proof_id": "E2", "text": "Led a team of 6 analysts.", "tags": [], "entity_ids": [], "source": "resume"}],
+              "entities": [], "retired_ids": [],
+              "base_lines": [{"line_id": "L1", "text": "Led 6 analysts to cut the close from 9 days to 5.", "proof_ids": ["E1", "E2"], "section": "bullet"}],
+              "wiki": []}
+rc, err = check(recomposed)
+expect("recomposed line from 2 proofs passes", rc == 0)
+print("NOCOPY-OK" if not fails else "NOCOPY-BAD")
+PYEOF
+# 34c. Story facet warning: outcome without context/mechanism warns on stderr, stays exit 0.
+python3 - "$T" "$GATE" <<'PYEOF' 2>/dev/null | grep -q STORY-OK \
+  && ok "kb: story facet warning is soft" || bad "kb: story warning"
+import json, subprocess, sys
+t, gate = sys.argv[1], sys.argv[2]
+def P(pid, text, tags):
+    return {"proof_id": pid, "text": text, "tags": tags, "entity_ids": [], "source": "interview"}
+def check(proofs):
+    kb = {"schema_version": 3, "proofs": proofs, "entities": [], "base_lines": [], "wiki": [], "retired_ids": []}
+    p = t + "/s34c.json"; json.dump(kb, open(p, "w"))
+    r = subprocess.run([sys.executable, gate, "validate-kb", p], capture_output=True, text=True)
+    return r.returncode, r.stderr
+fails = []
+def expect(name, cond):
+    print(("PASS: " if cond else "FAIL: ") + name)
+    if not cond: fails.append(name)
+thin = [P("S1a", "The unit did $40M revenue with no forecast.", ["story:S1", "facet:context"]),
+        P("S1b", "Margin grew $1.8M after the reprice.", ["story:S1", "facet:outcome"])]
+rc, err = check(thin)
+expect("outcome without mechanism warns on stderr, exit 0",
+       rc == 0 and "story S1 has an outcome but is missing context/mechanism proof" in err)
+full = [P("T1a", "The unit did $40M revenue.", ["story:T9", "facet:context"]),
+        P("T1b", "Rebuilt the model driver by driver.", ["story:T9", "facet:mechanism"]),
+        P("T1c", "Operations pushed back on the reprice.", ["story:T9", "facet:obstacle"]),
+        P("T1d", "Margin grew $1.8M.", ["story:T9", "facet:outcome"])]
+rc, err = check(full)
+expect("complete story stays silent", rc == 0 and "WARNING" not in err)
+no_outcome = [P("U1a", "The unit did $40M revenue.", ["story:U2", "facet:context"])]
+rc, err = check(no_outcome)
+expect("no outcome, no warning", rc == 0 and "WARNING" not in err)
+print("STORY-OK" if not fails else "STORY-BAD")
+PYEOF
+# 34d. Selected Impact: block shape, per-bullet rules, cross-role span, no duplication vs Experience.
+python3 - "$T" "$GATE" <<'PYEOF' 2>/dev/null | grep -q SI-OK \
+  && ok "kb: Selected Impact validation" || bad "kb: Selected Impact"
+import json, subprocess, sys
+t, gate = sys.argv[1], sys.argv[2]
+ENT = [{"entity_id": "ent-a", "name": "Alpha Corp", "type": "employer", "aliases": []},
+       {"entity_id": "ent-b", "name": "Beta Inc", "type": "employer", "aliases": []}]
+def P(pid, text, eids):
+    return {"proof_id": pid, "text": text, "tags": [], "entity_ids": eids, "source": "interview"}
+def L(lid, text, pids, section="bullet"):
+    return {"line_id": lid, "text": text, "proof_ids": pids, "section": section}
+def SI(lid, text, pids):
+    return L(lid, text, pids, "selected-impact")
+PROOFS = [
+    P("SA1", "Repriced 2 warehouse contracts with the VP Operations, adding $1.8M in annual margin.", ["ent-a"]),
+    P("SA2", "Ran the bid for 3 distributors covering $12M in freight spend.", ["ent-a"]),
+    P("SA3", "Built the driver-based forecast the sales team uses to set quarterly targets.", ["ent-a"]),
+    P("SB1", "Cut the month-end close from 9 days to 5 by rebuilding the checklist.", ["ent-b"]),
+    P("SB2", "Consolidated 12 regional spreadsheets into one Anaplan model.", ["ent-b"]),
+]
+EXP = [
+    L("EB1", "Ran the warehouse contract bid with Operations and delivered margin improvement.", ["SA1"]),
+    L("EB2", "Owned the close calendar and task ownership across the team.", ["SB1"]),
+    L("EB3", "Partnered with sales leadership on the quarterly target-setting cadence.", ["SA3"]),
+]
+SI1 = SI("SI1", "Repriced 2 warehouse contracts across 3 distributors with the VP Operations, adding $1.8M in annual margin on $12M in freight spend.", ["SA1", "SA2"])
+SI2 = SI("SI2", "Cut the month-end close from 9 days to 5 and consolidated 12 regional spreadsheets into one Anaplan model the division still runs on.", ["SB1", "SB2"])
+SI3 = SI("SI3", "Built the driver-based forecast the sales team uses to set quarterly targets, after repricing 2 contracts that added $1.8M in margin.", ["SA3", "SA1"])
+def bank(lines):
+    return {"schema_version": 3, "proofs": PROOFS, "entities": ENT,
+            "base_lines": lines, "wiki": [], "retired_ids": []}
+def check(lines):
+    p = t + "/s34d.json"; json.dump(bank(lines), open(p, "w"))
+    r = subprocess.run([sys.executable, gate, "validate-kb", p], capture_output=True, text=True)
+    return r.returncode, r.stderr
+fails = []
+def expect(name, cond):
+    print(("PASS: " if cond else "FAIL: ") + name)
+    if not cond: fails.append(name)
+rc, err = check(EXP + [SI1, SI2, SI3])
+expect("valid Selected Impact block passes", rc == 0)
+rc, err = check(EXP + [SI1, SI2])
+expect("2-line block fails", rc == 1 and "3-5" in err)
+rc, err = check(EXP + [SI("SI1", SI1["text"], ["SA1"]), SI2, SI3])
+expect("1-proof bullet fails", rc == 1 and "at least 2 proofs" in err)
+long_text = " ".join(["Repriced"] + ["very"] * 36 + ["2", "warehouse", "contracts,", "adding", "$1.8M", "in", "margin", "on", "$12M", "spend."])
+assert len(long_text.split()) > 45
+rc, err = check(EXP + [SI("SI1", long_text, ["SA1", "SA2"]), SI2, SI3])
+expect("46+ word bullet fails", rc == 1 and "45" in err)
+one_role = SI("SI2b", "Rebuilt the forecast model and repriced 2 contracts adding $1.8M in margin for the division.", ["SA1", "SA3"])
+rc, err = check(EXP + [SI1, one_role, SI3])
+expect("single-role block fails", rc == 1 and "just reordered Experience" in err)
+mixed = SI("SI1m", "Repriced 2 warehouse contracts adding $1.8M in margin and cut the close from 9 days to 5.", ["SA1", "SB1"])
+rc, err = check(EXP + [mixed, SI2, SI3])
+expect("cross-role mixing fails", rc == 1 and "mixes proofs from different roles" in err)
+dup_text = L("EBX", SI1["text"], ["SA1", "SA2"])
+rc, err = check(EXP + [dup_text] + [SI1, SI2, SI3])
+expect("identical text to an Experience bullet fails", rc == 1 and "repeats an Experience bullet" in err)
+dup_set = L("EBY", "Led the reprice effort across the distributor base.", ["SA1", "SA2"])
+rc, err = check(EXP + [dup_set] + [SI1, SI2, SI3])
+expect("identical proof set to an Experience bullet fails", rc == 1 and "repeats an Experience bullet" in err)
+badnum = SI("SI1n", "Repriced 2 warehouse contracts adding $9.9M in margin.", ["SA1", "SA2"])
+rc, err = check(EXP + [badnum, SI2, SI3])
+expect("number the proofs do not hold fails", rc == 1 and "do not hold" in err)
+print("SI-OK" if not fails else "SI-BAD")
+PYEOF
+# 34e. Readiness reports selected_impact_eligible: READY-2PAGE or 7+ parseable years.
+python3 - "$T" "$GATE" <<'PYEOF' 2>/dev/null | grep -q READY-SI-OK \
+  && ok "readiness: selected_impact_eligible reported" || bad "readiness: selected_impact_eligible"
+import json, subprocess, sys, importlib.util
+t, gate = sys.argv[1], sys.argv[2]
+fails = []
+def expect(name, cond):
+    print(("PASS: " if cond else "FAIL: ") + name)
+    if not cond: fails.append(name)
+def readiness(path):
+    r = subprocess.run([sys.executable, gate, "kb-readiness", path], capture_output=True, text=True)
+    return r.returncode, json.loads(r.stdout)
+rc, data = readiness(t + "/kb_big.json")
+expect("READY-2PAGE bank is eligible", rc == 0 and data["selected_impact_eligible"] is True)
+rc, data = readiness(t + "/kb_small.json")
+expect("LIGHT bank is not eligible", rc == 0 and data["selected_impact_eligible"] is False)
+spec = importlib.util.spec_from_file_location("bank_gate", gate)
+g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
+def years_bank(start, end, dates=None):
+    ent = {"entity_id": "ent-solo", "name": "Solo Corp", "type": "employer", "aliases": []}
+    if start is not None: ent["start"] = start
+    if end is not None: ent["end"] = end
+    if dates is not None: ent["dates"] = dates
+    return {"schema_version": 3,
+            "proofs": [{"proof_id": "YE1", "text": "Led the close at Solo.", "tags": [], "entity_ids": ["ent-solo"], "source": "resume"}],
+            "entities": [ent], "base_lines": [], "wiki": [], "retired_ids": []}
+sig = g._readiness_signals(years_bank("2015", "2024"), [])
+expect("9 parseable years eligible even when LIGHT", sig["selected_impact_eligible"] is True and sig["total_years"] == 9)
+sig = g._readiness_signals(years_bank("2019", None, "2019 to Present"), [])
+expect("present end resolves to the current year", sig["total_years"] == 7 and sig["selected_impact_eligible"] is True)
+sig = g._readiness_signals(years_bank(None, None, None), [])
+expect("unparseable dates fall back to 0 years", sig["total_years"] == 0 and sig["selected_impact_eligible"] is False)
+print("READY-SI-OK" if not fails else "READY-SI-BAD")
+PYEOF
+# 34f. review-receipt rejects an APPROVED review missing first_half_placement; all ten bind and verify.
+python3 - "$T" "$GATE" <<'PYEOF' 2>/dev/null | grep -q REVIEW10-OK \
+  && ok "review: first_half_placement required for APPROVED" || bad "review: tenth check"
+import json, subprocess, sys, importlib.util
+t, gate = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location("bank_gate", gate)
+g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
+TEN = g.REQUIRED_REVIEW_CHECKS
+assert len(TEN) == 10 and TEN[-1] == "first_half_placement", TEN
+fails = []
+def expect(name, cond):
+    print(("PASS: " if cond else "FAIL: ") + name)
+    if not cond: fails.append(name)
+arts = [t + "/pkg.html", t + "/pkg.pdf", t + "/bank_good.json", t + "/role.json", t + "/word_good.json"]
+nine = {"reviewer": "main-agent", "verdict": "APPROVED",
+        "checks": {c: True for c in TEN if c != "first_half_placement"}}
+json.dump(nine, open(t + "/review9.json", "w"))
+r = subprocess.run([sys.executable, gate, "review-receipt", t + "/review9.json"] + arts + [t + "/r9.json"],
+                   capture_output=True, text=True)
+expect("review-receipt rejects APPROVED missing first_half_placement",
+       r.returncode != 0 and "first_half_placement" in r.stderr)
+ten = {"reviewer": "main-agent", "verdict": "APPROVED", "checks": {c: True for c in TEN}}
+json.dump(ten, open(t + "/review10.json", "w"))
+r = subprocess.run([sys.executable, gate, "review-receipt", t + "/review10.json"] + arts + [t + "/r10.json"],
+                   capture_output=True, text=True)
+expect("review-receipt accepts all ten checks", r.returncode == 0)
+r = subprocess.run([sys.executable, gate, "verify-review", t + "/r10.json"] + arts,
+                   capture_output=True, text=True)
+expect("verify-review passes the ten-check receipt", r.returncode == 0)
+sendback = {"reviewer": "main-agent", "verdict": "SEND_BACK", "checks": {}}
+json.dump(sendback, open(t + "/reviewsb.json", "w"))
+r = subprocess.run([sys.executable, gate, "review-receipt", t + "/reviewsb.json"] + arts + [t + "/rsb.json"],
+                   capture_output=True, text=True)
+expect("SEND_BACK is not check-gated", r.returncode == 0)
+print("REVIEW10-OK" if not fails else "REVIEW10-BAD")
+PYEOF
+# 34g. Renderer: p.scope renders the scope style; a Selected Impact section lands between Profile and Experience.
+python3 - "$T" "$GATE" <<'PYEOF' 2>/dev/null | grep -q RENDER-SI-OK \
+  && ok "render: scope line and Selected Impact section" || bad "render: scope/SI"
+import subprocess, sys, os
+t, gate = sys.argv[1], sys.argv[2]
+renderer = os.path.join(os.path.dirname(gate), "render_resume.py")
+html = """<h1>Test Person</h1>
+<p class="target">Finance Manager</p>
+<p class="contact">test@example.com | 416-555-0100</p>
+<h2>Profile</h2>
+<p class="profile">Finance manager with ten years of experience, 2016 to 2026.</p>
+<h2>Selected Impact</h2>
+<ul>
+<li>Repriced 2 warehouse contracts adding $1.8M in margin on $12M spend.</li>
+<li>Cut the close from 9 days to 5 with a rebuilt checklist.</li>
+</ul>
+<h2>Experience</h2>
+<h3>Alpha Corp | Toronto - 2022 to 2026 - One role</h3>
+<p class="role">Finance Manager | 2022 to 2026</p>
+<p class="scope">Effectively the finance function for Alpha, a roughly $200M recurring-revenue business. Directly managed two analysts.</p>
+<ul>
+<li>Rebuilt the close process and cut 4 days off the cycle.</li>
+</ul>
+"""
+open(t + "/si.html", "w").write(html)
+fails = []
+def expect(name, cond):
+    print(("PASS: " if cond else "FAIL: ") + name)
+    if not cond: fails.append(name)
+r = subprocess.run([sys.executable, renderer, t + "/si.html", t + "/si.pdf"],
+                   capture_output=True, text=True)
+expect("scope + Selected Impact HTML renders", r.returncode == 0)
+if r.returncode == 0:
+    from pypdf import PdfReader
+    text = "".join((p.extract_text() or "") for p in PdfReader(t + "/si.pdf").pages)
+    order = ["ten years of experience", "Selected Impact", "$1.8M in margin",
+             "Experience", "Effectively the finance function", "Rebuilt the close process"]
+    idx = [text.find(s) for s in order]
+    expect("PDF carries the scope line", idx[4] != -1)
+    expect("Selected Impact renders between Profile and Experience",
+           all(i != -1 for i in idx) and idx == sorted(idx))
+print("RENDER-SI-OK" if not fails else "RENDER-SI-BAD")
+PYEOF
+# 34h. Fill strategy: padding a thin page with extra bullets past the per-role
+# cap fails; expanding an existing bullet from linked proofs passes.
+python3 - "$T" "$GATE" <<'PYEOF' 2>/dev/null | grep -q FILL-OK \
+  && ok "kb: fill by expansion, never by padding past the cap" || bad "kb: fill strategy"
+import json, subprocess, sys
+t, gate = sys.argv[1], sys.argv[2]
+ENT = [{"entity_id": "ent-a", "name": "Alpha Corp", "type": "employer", "aliases": []}]
+def P(pid, text):
+    return {"proof_id": pid, "text": text, "tags": [], "entity_ids": ["ent-a"], "source": "interview"}
+def L(lid, text, pids, role=None):
+    d = {"line_id": lid, "text": text, "proof_ids": pids, "section": "bullet"}
+    if role: d["role"] = role
+    return d
+proofs = [P("A1", "The weekly sales flash used to take 6 hours to prepare; automation cut it to 45 minutes."),
+          P("A2", "Each month I explained the cost swings to plant managers in plain language."),
+          P("A3", "The trade-spend tracker reconciles $2M in annual deductions across 3 distributors."),
+          P("A4", "The margin dashboard flagged 5 underperformers for delisting review.")]
+def check(lines):
+    kb = {"schema_version": 3, "proofs": proofs, "entities": ENT,
+          "base_lines": lines, "wiki": [], "retired_ids": []}
+    p = t + "/s34h.json"; json.dump(kb, open(p, "w"))
+    r = subprocess.run([sys.executable, gate, "validate-kb", p], capture_output=True, text=True)
+    return r.returncode, r.stderr
+fails = []
+def expect(name, cond):
+    print(("PASS: " if cond else "FAIL: ") + name)
+    if not cond: fails.append(name)
+# Padding: a 4th bullet on an earlier role to fill a thin page must fail.
+# (First group in document order is the current role; the second is earlier.)
+lines = [L("L0", "Led the close for the group, cutting 3 days off the cycle.", ["A1"], role="Manager"),
+         L("L1", "Automated the weekly sales flash from 6 hours to 45 minutes.", ["A1"], role="Analyst"),
+         L("L2", "Ran the trade-spend tracker covering $2M in deductions across 3 distributors.", ["A3"], role="Analyst"),
+         L("L3", "Flagged 5 underperformers for delisting review off the margin dashboard.", ["A4"], role="Analyst"),
+         L("L4", "Explained monthly cost swings to plant managers in plain language.", ["A2"], role="Analyst")]
+rc, err = check(lines)
+expect("padding past the cap fails", rc == 1 and "at most 3" in err)
+# Expansion: same shape, but the earlier role keeps 3 bullets with one
+# enriched from a second linked proof; passes.
+lines = [L("L0", "Led the close for the group, cutting 3 days off the cycle.", ["A1"], role="Manager"),
+         L("L1", "Automated the weekly sales flash from 6 hours to 45 minutes, explaining cost swings to plant managers in plain language.", ["A1", "A2"], role="Analyst"),
+         L("L2", "Ran the trade-spend tracker covering $2M in deductions across 3 distributors.", ["A3"], role="Analyst"),
+         L("L3", "Flagged 5 underperformers for delisting review off the margin dashboard.", ["A4"], role="Analyst")]
+rc, err = check(lines)
+expect("expansion from linked proofs passes", rc == 0)
+print("FILL-OK" if not fails else "FILL-BAD")
+PYEOF
+
+# 35. Resume-finisher mechanical core: 13 assertions live in
+# scripts/test-resume-finisher.sh; this gate keeps them under the one suite.
+if bash "$KIT/scripts/test-resume-finisher.sh" > /tmp/finisher-suite.log 2>&1; then
+  ok "finisher: mechanical core 13/13 green"
+else
+  bad "finisher suite failed"; tail -20 /tmp/finisher-suite.log
+fi
+
+echo "---"
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]

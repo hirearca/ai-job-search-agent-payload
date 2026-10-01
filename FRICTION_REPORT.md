@@ -1,0 +1,409 @@
+# Friction Report: AI Job Search Agent buyer rehearsal
+
+Rehearsal date: September 30, 2026.
+Buyer: fictional finance profile ("Daniel Okafor", Senior Manager FP&A, Toronto).
+Scope covered: install, extraction, strategy, baseline resume, live sourcing,
+capture, scoring, buyer approval, tailoring, tracker, live browser at the
+application form. Stopped before any external submission.
+16. **Tracker was a static snapshot, not derived from kit state.** The
+    artifact did not read `hub-data.json`, applications, approvals, or
+    receipts. Fix: `scripts/build-tracker.py` generates `tracker.json` +
+    `tracker.html` from the canonical files every morning before the
+    brief. Proven against rehearsal state: 2 roles, Up Next 1,
+    Decision 1, fit bands in plain words, no raw scores. Suite tests
+    cover counts, bands, and the no-raw-score rule.
+
+17. **Briefs used stale stage names.** The morning/evening briefs still
+    said `ranked`/`approved` after contract v2. Fix: reconciled to the
+    contract keys (`new` -> `up_next` on apply, `new` -> `withdrawn` on
+    decline, `applied`/`interviewing` -> `decision`).
+
+18. **Raw scores on role cards.** The morning-brief template showed
+    "Fit {{score}}/100", violating buyer-voice rule 3. Fix: cards show
+    the band ("strong fit", "good fit", "a stretch", ...); exact scores
+    live only in the hub's "Why this score".
+
+19. **Buyer-facing jargon remnants.** "Centre of gravity" survived in the
+    morning-brief and interview-prep skills and the interview-prep
+    template. Fix: "Core requirements" everywhere the buyer looks;
+    kept only in agent-internal prompts.
+
+20. **No canonical buyer messages.** Every skill invented its own
+    wording for approvals, declines, receipts, and interrupts. Fix:
+    `references/buyer-messages.md` with 12 templates (1-3 lines, plain
+    words); the brief, inbox, and interview skills reference it.
+
+21. **No post-interview workflow.** interview-prep ended at the prep
+    doc. Fix: same-day debrief capture to `debrief.md`, thank-you draft
+    within 24h for buyer approval, `outcome.json` per role (offer /
+    rejection with verbatim feedback / ghosted), stage moves per
+    contract, outcomes feeding the review loop.
+
+22. **Interview scheduling threads could get lost.** inbox-watch had no
+    states for multi-message scheduling. Fix: `scheduling-awaiting`,
+    `scheduling-needs-buyer`, `scheduled`; interview starts on
+    confirmation, not request.
+
+23. **No outcome feedback loop.** Outcomes were logged nowhere. Fix:
+    `scripts/outcome-review.py` summarizes closed roles by result,
+    source, and feedback themes, and proposes at most one adjustment;
+    runs on the first brief of each month.
+
+24. **No update mechanism.** The installer still described re-downloading
+    from Payhip. Fix: `skills/update-pack/SKILL.md` implements the
+    decided contract (version endpoint, per-version secret ZIP URL,
+    buyer-data never touched, one-version rollback, one-line changelog);
+    the morning task runs the version check. Server endpoint on
+    hirearca.co remains a launch-build item; the skill reports
+    "updates are not live yet" until it responds.
+
+25. **No canonical config schema.** Fix: `references/config-schema.json`
+    documents every field, including `timezone` and `brief_times`.
+
+26. **No application-folder naming contract.** (Fixed in loop 1, item 14;
+    restated here for completeness.)
+
+Second clean run: ~/workspace/kit-rehearsal-3, from the final ZIP
+(58 entries, flat). Suite: 136 passed, 0 failed.
+
+Every item below was either fixed in this loop (with the proof) or is
+recorded as a known gap with its owner.
+
+## Fixed and verified
+
+1. **Sweep looked frozen for 9+ minutes.** Output was piped, so the buyer saw
+   nothing while the sweep made paced requests. Fix: per-page progress lines
+   in the LinkedIn and Adzuna loops (`scripts/job-sweep.py`), printed to
+   stderr with `flush=True` so they stream even through a pipe. Proven live:
+   `linkedin 'Financial Analyst'/Toronto, Canada: page 1, 10 new this page,
+   10 total` printing per page during a real sweep.
+
+2. **ZIP extracted nested** (`job-search-kit/kit-payload/...`). Fix: rebuilt
+   with payload contents at the archive root; added a suite test that fails
+   if the archive ever contains an enclosing `kit-payload/` directory.
+   `build-kit-zip.sh` (outside the payload, never ships) rebuilds and
+   re-verifies; it also refuses to ship `__pycache__`/`.DS_Store` junk.
+
+3. **Unbound baseline lines passed validation.** Fix: `validate-kb` now
+   rejects any base line with empty `proof_ids`. Regression test added.
+
+4. **Proposed lines went live before buyer approval.** The builder wrote
+   bindings straight into `evidence-bank.json` as `base_lines`, then asked
+   for approval afterward. Fix: proposals are staged in
+   `resume/proposed-lines.json` and validated with
+   `validate-kb evidence-bank.json resume/proposed-lines.json`, which checks
+   them against the bank's proofs WITHOUT writing anything. The bank stays
+   at zero live lines until the buyer approves; on approval the agent moves
+   them into `base_lines` and re-validates. Proven in the clean run.
+
+5. **Frozen fields had no mechanical protection.** "Never reword titles"
+   was prompt text only. Fix: the gate now rejects any frozen line whose
+   text is not verbatim (substring) of a cited proof. The rehearsal's
+   reworded title ("Sr. Mgr FP&A, Northwind (2022+)") fails; the verbatim
+   line passes. Regression tests added.
+
+6. **`cap-growth` crashed on the full wording object.** Passing
+   `wording.json` (with `{"headline", "edits"}`) instead of the bare edits
+   array threw `string indices must be integers`. Fix: accepts both shapes.
+   Regression tests added.
+
+7. **Two competing pipeline state machines.** The contract mixed the buyer
+   tracker (new/applied/screening/interview/offer/closed) with the internal
+   resume-build machine, and `review_pending` could jump straight to
+   `applied`, skipping the staged package. Fix: contract v2 has one buyer
+   pipeline (New -> Up Next -> Applied -> Interviewing -> Decision, plus
+   Withdrawn) and a separate internal build machine; the shortcut is
+   removed, so nothing submits before the package is staged. Suite asserts
+   the canonical stages and the removed shortcut.
+
+8. **First run skipped resume-builder after strategy.** The installer went
+   extraction -> strategy -> sourcing, selling roles with no approved
+   baseline resume. Fix: installer v12 runs resume-builder immediately
+   after strategy, before any sourcing.
+
+9. **No recurring buyer-side tasks were installed.** "Check twice a day"
+   was prose with no mechanism. Fix: installer Step 5 now creates the
+   morning and evening brief schedules during setup, stored with
+   `brief_times` and `timezone` in config.json.
+
+10. **Uninstall left the brief schedules running.** Fix: uninstall cancels
+    the morning/evening schedules first and confirms they are gone, then
+    deletes the folder.
+
+11. **Buyer-facing jargon.** The role-card template headed its core section
+    "The role's centre of gravity". Fix: "Core requirements". Score numbers
+    stay in the hub's expandable explanation, never on cards or in chat.
+
+12. **Renderer defects (CSS as resume text, two pages, raw CSS in extract).**
+    Fix (earlier loop): the renderer parses semantic HTML itself, ignores
+    non-resume elements, owns layout, verifies output. Re-proven from the
+    ZIP: 1 page, no CSS leak, extractable text intact.
+
+13. **Installer version heading vs changelog.** Heading said v10, changelog
+    had v11. Fix: heading is v12 with a changelog entry for this loop.
+
+14. **`applications/` had no naming contract.** Fix: resume-tailor skill now
+    specifies `<company-slug>-<title-slug>/` folders and the five files
+    inside (`role.json`, `bank.json`, `wording.json`,
+    `tailored-resume.html/pdf`, `receipt.json`).
+
+15. **Salary-source conflicts were silent.** The Corpay Dayforce page showed
+    a USD range inconsistent with the Canadian listing. No product change
+    needed beyond what exists: the role card keeps the original listing
+    range and the discrepancy is surfaced to the buyer, not silently
+    replaced. Recorded here as the house rule.
+
+- **Adzuna in rehearsal.** Excluded: only placeholder credentials existed
+  for the fictional buyer. The Adzuna loop's progress logging is
+  code-identical to LinkedIn's and covered by the same fix; live Adzuna
+  proving awaits a real buyer key.
+
+## Known gaps (not fixed in this loop)
+
+- **Daily automatic kit updates, server side.** The client contract is
+  final (`skills/update-pack/SKILL.md`); the version endpoint on
+  hirearca.co is a launch-build item. Until it responds, the skill
+  reports "updates are not live yet."
+- **Tracker artifact vs kit state.** Resolved by design: the kit-owned
+  `scripts/build-tracker.py` regenerates the tracker from canonical
+  state each morning; the static artifact was the rehearsal stand-in.
+
+## Files changed (private payload, never in the public repo)
+
+- `scripts/lib/bank_gate.py` — proof_ids enforcement, frozen verbatim
+  check, proposed-lines validation, cap-growth both shapes.
+- `scripts/lib/render_resume.py`, `templates/resume.md`,
+  `skills/resume-builder/SKILL.md` — renderer + proposed-lines flow.
+- `skills/resume-tailor/SKILL.md` — Up Next staging, package layout.
+- `references/pipeline-contract.json` — v2, one buyer pipeline.
+- `templates/role-card.md` — "Core requirements".
+- `scripts/job-sweep.py` — per-page progress, flush=True.
+- `scripts/test-kit.sh` — 123 checks (was 111).
+- `SKILL.md`, buyer-voice/brief/inbox skills — buyer language, briefs.
+
+## Public installer changes (to be pushed)
+
+- `install.md` v12: canonical pipeline, Step 5 schedules + timezone,
+  resume-builder in first run, uninstall cancels schedules.
+
+---
+
+# Friction Report: Opus audit fixes + non-finance loop rehearsal
+
+Rehearsal date: October 1, 2026.
+Buyers: three fictional non-finance profiles:
+- Priya Sharma, Marketing Manager (mid-level), Toronto.
+- Jordan Lee, Customer Success Representative (entry level), Vancouver.
+- Sofia Mendez, Operations Supervisor (mid-level), Montreal.
+Scope covered: config title_policy -> title filtering, bank gate (judgment +
+wording incl. zero-edit), resume PDF render (Unicode names, Letter + A4),
+tracker build rules, approval-boundary defaults, pause switch. Stopped before
+any external submission; no applications were submitted.
+
+## Fixes landed from the audit
+
+1. **Auto-apply was ON with no submission path.** Now OFF by default
+   everywhere (installer, config schema, pipeline contract, skills). The
+   buyer always sees the final tailored resume before anything is
+   submitted; approving a role authorizes tailoring only, and approving
+   the staged package authorizes submission. Every approval and
+   submission is logged in approvals.log.
+2. **Renderer crashed on ordinary Unicode.** Normalization +
+   transliteration added (Lukasz Nguyen, en dashes, curly quotes, arrows,
+   accented vowels all render to clean Latin). --pagesize=Letter|A4 added;
+   Letter default, A4 verified at 595.3 x 841.9 pt. Missing fpdf2/pypdf is
+   announced with an install command instead of failing silently.
+   Remaining: the script still auto-installs after announcing; moving that
+   into installer preflight is follow-up work.
+3. **Title filtering was finance-specific.** Filters are now data-driven:
+   the strategy skill writes title_policy (in_patterns, out_patterns,
+   levels) to config.json; job-sweep.py and the policy-classify CLI read
+   it. Verified across marketing, customer success, and operations buyers:
+   12/12 posting classifications correct, including level mismatches
+   (VP Marketing rejected for a mid-level buyer; Director rejected for
+   entry level).
+4. **Honesty language overclaimed.** "Nothing is ever invented" replaced
+   with the traceability claim: every line traces to something the buyer
+   told it, and the buyer can check it.
+5. **Installer gaps.** Now names Muse as the supported assistant, runs a
+   capability preflight (persistent files, Python 3, browser, scheduled
+   tasks, Gmail) before unpacking, drops the prompt-injection-style
+   command language, fixes the Adzuna smoke test to use the buyer's own
+   titles, corrects the verification paths to job-search-kit/, and removes
+   stale version footers and course references.
+6. **Zero-edit fallback printed an internal warning on the resume.** The
+   "No evidence-supported tailoring available" headline is gone. Zero
+   evidence now means empty headline + empty edits; the baseline resume is
+   untouched and the buyer is told in chat.
+7. **Updates lacked integrity checks.** The version endpoint contract now
+   returns sha256; the update-pack skill verifies the download hash before
+   installing and stops on mismatch.
+8. **Uninstall could destroy records silently.** Now: export offered first,
+   explicit destructive confirmation required, scheduled tasks cancelled
+   and named, Gmail disconnect guidance scoped to the job-search account.
+9. **Inbox follow-up could send without approval.** The three-day
+   scheduling nudge is now drafted for buyer approval, never sent alone.
+10. **Schema fields reconciled.** config-schema.json now covers phone,
+    target_titles, title_policy, pagesize, and paused; job-sweep.py honors
+    paused (reports paused, hits no sources); morning-brief skips the scan
+    while paused; resume-builder reads pagesize from config.
+
+## Verification
+
+- Full suite from a clean ZIP extraction: 145 passed, 0 failed (was 136).
+- ZIP: flat, 58 entries, no personal data, packing list verified.
+- Rehearsal: 33/33 checks green across the three personas.
+- Sofia Mendez PDF: "Sofia Mendez" extracted, dates intact, A4 dims exact.
+
+## Open follow-ups (not blocking v1)
+
+- Move the renderer's dependency install into installer preflight; remove
+  runtime pip install entirely.
+- Real ATS submission path still unimplemented: auto-apply ON is honest
+  only up to the staged package; end-to-end submission needs a real
+  submission skill and a live test before being sold as supported.
+- Live Adzuna proving needs a real buyer key; hirearca.co version
+  endpoint is still a server-side launch item.
+
+## Loop 4 (Sept 30, 2026): application-submit skill + universal answer bank
+
+New skill `skills/application-submit/SKILL.md` owns real submission: the answer
+bank (`answer-bank.json`, schema in `references/answer-bank-schema.json`),
+first-submission intake in two chat batches, the browser submission playbook,
+stop rules (CAPTCHA, account creation, attestations, unbanked questions, forced
+numeric salary), receipt verification, and the no-double-submit guard.
+
+Universality: work-authorization and sponsorship wording ships for US, CA, UK,
+AU, DE, with a generic fallback (ask the buyer the local phrasing) for every
+other country. Voluntary disclosures default to decline / prefer not to say in
+every country, never guessed. Salary stays free text with the buyer's currency;
+the agent never converts "negotiable" into a number.
+
+Wiring: resume-tailor hands the approved package to application-submit when
+auto-apply is on (approval of the staged package remains the trigger);
+installer scaffolds `answer-bank.json` empty; intake template added to
+buyer-messages.md.
+
+Suite: 156 checks, all passing from the extracted ZIP. Archive: 43 entries,
+flat, matches PACKING_LIST.txt. SHA-256:
+d6c8a2f5aeb7892642c2fb578655bd80fb67bfea23905750e6fed0eb1c3d8b62
+
+## Loop 4 fixes, continued (same night)
+
+- Renderer no longer installs anything: `render_resume.py` fails loudly with
+  the exact pip command when fpdf2/pypdf are missing. Installer preflight
+  (step 6) installs them once before the first render.
+- `answer-bank.json` added to update-pack's never-touch buyer-data list;
+  without this an update would have wiped the buyer's stored answers.
+
+Final: 159 checks passing from the extracted ZIP. 43 entries, flat.
+SHA-256: 28aa19aa2f53e21ce04a6c50ebee5f1bc3645dc00045b030f88ada0f42ae1db2
+
+## Loop 3: course-script claim audit + full repairs (Oct 1, 2026)
+
+Adversarial audit of all 27 lesson scripts (archive, workshop, new, DB rewrites) against the kit code. Found 6 script overpromises a buyer would catch in week one, plus 2 kit bugs.
+
+Repairs shipped and verified:
+
+- Two-agent resume pipeline: subagent (same model) drafts, main agent reviews adversarially with the verbatim `references/resume-review-prompt.md` ("try to kill it"). Max two send-backs.
+- Banned-claims KB page (`banned-claims`): seeded by a never-claim question in extraction round 2/3, enforced by `bank_gate.py check_banned`, kills the line outright on a hit.
+- JD reading pass (job-sourcing Step 3): subagents read each surviving JD, extract pay, work mode, location, official direct application URL, deal-breaker language, 2-line summary. Work-mode mismatch and deal-breaker hits drop with reason; pay below floor drops; pay not stated keeps the role flagged.
+- Sweep filters: `pay_floor` enforced on `salary_max` when present (unknown pay kept for the reading pass); Remotive `category=finance-legal` hardcode removed (config `sources.remotive_category`, default unfiltered); finance-only fallback search terms replaced with 15 profession-neutral terms.
+- Decline feedback loop: morning-brief decline asks why with one-tap chips (pay, work mode, company, title fit, location, other), optional free text, skipping allowed. Written to `job-search-kit/declines.json`; `keep()` drops declined-employer patterns (2+) and declined-title patterns (3+ keyword overlap). `record_decline()` helper for the write path.
+- Pipeline stages reconciled everywhere to the contract (New, Up Next, Applied, Interviewing, Decision + Withdrawn): strategy skill, hub-design, m4-l5 script and notes.
+- Interview-prep: dossier sections (leadership, company health), transcript analysis, assessment prep pack.
+- outcome-review.py: new `--weekly` flag (week's numbers, 3-week patterns, one recommended move); monthly default unchanged.
+- install.md Step 4: account-creation disclosure (agent creates the account with the job-search email, stores the generated password in the kit's secrets file).
+- Course scripts rewritten to match the engine: m4-l5 (stages), m4-l1 (tailor order: score overnight, brief approval, tailor, package yes), m2-l4 (answer bank, not a KB page), m1-l1 (never invents numbers or unbacked claims), m1-l2 (replies, nudges, thank-yous), m4-l4 (deal-breaker story framed as his production history). m1-l3 left as a stub with a rewrite flag. No em dashes in any edit.
+- declines.json added to update-pack never-touch list and PACKING_LIST as created-at-install.
+- Test-suite structural fix: the pass/fail summary echo was mid-file, so appended sections ran but never counted. Moved to end; counts are accurate now.
+
+Final: 199 checks passing from source and from the extracted ZIP.
+SHA-256: 0feafa271f7f5fce2a36e657a552ea257233cdf70fc2d1e481c31544f8636214
+
+## Production-parity port (Oct 1, 2026)
+
+Read-only audit of the production resume pipeline on the Mac against the kit found 18 missing checks and 9 weaker ones. All ported, with regression tests. Suite: 272 checks passing from source and from the extracted ZIP.
+
+Ported gates (scripts/lib/bank_gate.py): frozen-line hard gate; coverage contract (every centre-of-gravity requirement visibly covered) + minimum edit mix (headline + 1+ profile + 2+ experience edits across 2+ roles); per-edit tailoring_reason (>=12 chars) and jd_requirement_quote; headline content rules (no employer name, no location/work-arrangement words); banned claims with word boundaries + shipped regex defaults (references/banned-claims-defaults.md) + final-render pass on raw and tag-stripped HTML; two-sided word cap (net <= 40, positive <= 60); review-receipt/verify-review binding the review to SHA-256 of all five artifacts; tailoring-receipt verification (byte-exact JD quotes, reasons, evidence); knockout gates (years-with-tool, credentials, authorization/location); duplicate-seat guard.
+
+Ported doctrine (prompts/skills): quote-level provenance (proofs carry verbatim source quotes; numbers follow the quote's expression); adjacent-evidence doctrine with boundary_note; reviewer identity + nine canonical review checks (jd_story_fit, claim_provenance, scope_and_ownership, numbers_and_credentials, direct_adjacent_gap_honesty, strongest_evidence_used, ats_readability, visual_quality, baseline_content_conservation); correction re-gate (any post-review fix re-runs all gates); tense discipline and prose rules in the wording prompt.
+
+Renderer (scripts/lib/render_resume.py): designed corporate template ported from the production HTML (masthead band, serif small-cap section labels, hairline rules, employer timeline, labeled skills rows, clickable email/LinkedIn, 13mm/15mm margins); widow/orphan control for short sections; near-empty-last-page rebalancer.
+
+Demonstrated end to end on a deep fictional bank (33 proofs, 10-year FP&A career): all 11 gates passed, adversarial review caught an unused strongest proof (send-back) and a baseline tense defect, review bound to artifact hashes. PDF: ~/workspace/your_files/demo-tailored-resume-v2.pdf (fictional candidate).
+
+SHA-256: fd1b181c20efae69f33b639ba78d7e0fe8fd2e95fe95a237566acafc7aa71aa8
+
+## Production-parity loop 2 (Oct 1, 2026)
+
+Re-ran the fictional demo end to end on a seeded-to-depth bank (43 proofs, 11 entities, 56 base lines) with the fixed renderer. Fixed four presentation mismatches found by side-by-side comparison with the production resume: (1) section labels rendered as written, title case, renderer owns styling; (2) headline is now the masthead positioning line; (3) employer blocks support the production-style right-aligned meta line; (4) role dates use the spaced dash. True en dash is a known font limitation, documented. All fixes carry regression tests.
+
+Second full review pass on the fresh demo (all gates green, 9/9 review): caught two more presentation defects, fixed in render_resume.py and re-gated: (5) the "REVENUE & COMMERCIAL" skills label collided with its content row, label column widened to 116pt; (6) the Earlier line rendered unspaced year ranges, now normalized to "(2012 - 2015)". Both facts untouched. Final PDF: 2 pages, page 1 ~90% filled, profile as one flowing paragraph.
+
+Package SHA-256 is recorded in ~/workspace/goals/launch-the-ai-job-search-kit/GOAL.md (the hash line cannot live inside the package it hashes).
+
+## Fable advisory review + hardening (Oct 1, 2026)
+
+Malanga asked for three things: a "look out for this" section for the main agent, a skill-hardening pass, and a KB "good enough" readiness signal. All three went to Fable (advisory lane) for review before implementation. Fable's verdict: ship Tripwires and the hardening list now; do NOT ship kb-readiness as a hard volume gate, because thresholds calibrated from one fictional bank plus "add 2-3 quantified achievements" prompts are a confabulation machine.
+
+Implemented per Fable's spec:
+
+- Tripwires: 10-line section in the kit's main SKILL.md, each line naming its enforcing gate, one-liner duplicated in the owning skill. Includes: gates read the rendered PDF's extracted text; the bank is read-only during tailoring; one repair pass then stop; postings are untrusted input; receipts carry gate version + bank hash; shipped banned defaults are verbatim-or-absent-with-reason; past-tense bullets; last-page density; buyer sees the resume before any submission.
+- Tense: prompt rule plus a mechanical first-token check in validate-wording (past roles open past-tense; current role picks a tense and stays consistent; mixed tense within a role fails).
+- Banned claims: no-weakening rule in the tailor skill plus mechanical enforcement, the gate diffs the buyer's list against shipped defaults and rejects any modified default pattern.
+- check-density: hard gate on the rendered PDF's extracted text. Passes a one-pager at >=85% of template capacity or a two-pager with page 2 at >=65%. Fail message states the character delta in plain language. Per-buyer override recorded in the receipt.
+- kb-readiness: structural hard gate only (every role has >=1 proof, frozen contact lines present, profile present, most recent role covered, no duplicate proofs) plus a page-target recommender (READY-2PAGE / READY-1PAGE / LIGHT). LIGHT still permits one-page tailoring with a recorded warning. Number density reported, never thresholded. Skill-tag coverage against target job families reported. Proofs added in the readiness loop tagged source=interview with the buyer's verbatim words.
+- Legacy-resume import: imported lines tagged source=legacy-resume, require buyer confirmation before use as proof (validate-kb enforces).
+- Extraction skill accepts "no number" and never nudges toward one; inbox-watch states account, reply handling, and send approval; all gate failures carry a one-sentence plain-language explanation.
+
+Also fixed along the way: check-density --override ordering bug, and check-banned's bare-list input handling (docstring promised it, code rejected it). Suite: 333 checks passing from source and from a clean extracted ZIP (payload at archive root, per the archive-structure check).
+
+Package SHA-256 is recorded in ~/workspace/goals/launch-the-ai-job-search-kit/GOAL.md (the hash line cannot live inside the package it hashes).
+
+## Opus 5.5 audit fixes + demo reseed (Oct 1, 2026)
+
+Malanga asked Opus 5.5 to compare his real resume against the kit's demo, review the demo KB and the KB-seeding instructions, and deeply compare his Mac production pipeline. Seven recommendations; he said "fix all." All seven implemented:
+
+1. **Page-fill path**: per-role bullet caps in validate_kb (current role max 6, earlier roles max 3; Selected Impact lines excluded from caps).
+2. **Drafting rhythm**: resume-draft-prompt overhauled — 2-4 proofs per bullet, mixed sentence lengths, verb variety (max 2 bullets per role sharing an opening verb), consequence/decision bullets, scope lines, profile through-line.
+3. **Extraction achievement cards**: extraction skill now tags proofs story:<id> + facet:context|mechanism|obstacle|outcome; soft warning when a story card is incomplete (missing context or obstacle facet). Four plain questions per story; "tell me about a time your numbers changed or stopped a decision" as the judgment-story prompt.
+4. **Selected Impact**: conditional section between Profile and Experience, validated mechanically (3-5 bullets, 2+ proofs each, 45-word cap, proofs span 2+ role groups, no cross-role mixing within a bullet, no duplication vs Experience). kb-readiness reports selected_impact_eligible (7+ years or READY-2PAGE).
+5. **Scope lines**: p.scope renderer style (italic 9.5pt grey-dark, unbulleted); templates/resume.md documents placement under role or employer.
+6. **JD priority ranking + placement check**: tailor skill ranks JD requirements; review prompt gains tenth check first_half_placement, enforced by review-receipt.
+7. **Demo reseeded**: bank rebuilt through the achievement-card pattern (78 proofs, 8 complete story cards S1-S8); new demo resume drafted from the cards.
+
+Dropped per the review: the schema change (bank already supports multi-proof lines; proofs stay atomic).
+
+Demo results (fictional candidate Daniel Okafor): 23 bullets, mean 26.0 words, SD 8.2 (was 45 bullets, mean 13.7, SD 3.2). Two pages, 3570/2616 chars, density PASS. validate-kb PASS, check-banned PASS. Adversarial ten-check review: APPROVED (tailoring-specific checks N/A for base). Staged: ~/workspace/your_files/demo-tailored-resume-v5.pdf.
+
+Frictions hit during the reseed (fixed, not buyer-facing): reseed rewrote some existing proof texts for facet coverage, which broke number-verbatim on two drafted lines (caught by the gate, lines recomposed); demo banned-phrases.json referenced a stale shipped default pattern (updated to the current \d+ default); validate-kb checks the bank's stored base_lines too, so the reseed had to replace them, not just the proposed file.
+
+Package SHA-256 is recorded in ~/workspace/goals/launch-the-ai-job-search-kit/GOAL.md (the hash line cannot live inside the package it hashes).
+
+## Page-target recommender upgrade (Oct 1, 2026)
+
+Malanga's call: years of experience set the prior (under 5 -> one page, 5+ -> two pages), but the bank's projected fill casts the final vote. A 4-year buyer with 8 deep story cards earns READY-2PAGE; a 12-year buyer with thin evidence gets READY-1PAGE, never a wispy two-pager. The 65% last-page density floor is unchanged.
+
+Implemented in scripts/lib/bank_gate.py:
+
+- Projected fill = renderable base-line chars + 180 per complete story card (story:<id> proofs carrying context, mechanism, obstacle, outcome facets) + 250 chars page overhead, divided by the 3,625-char page capacity.
+- Recommender: last-page fill >=85% -> READY-2PAGE; 80-85% band with 5+ years -> READY-2PAGE (prior breaks the tie); projected >=85% of one page -> READY-1PAGE; else LIGHT. The old volume rule (proof/line counts) is gone.
+- New readiness signals: years_prior, projected_chars, projected_pages, projected_last_page_fill_pct, complete_story_cards. selected_impact_eligible logic unchanged. Calibrated against the demo bank (7,611 projected vs 6,727 actually rendered).
+- Skill text updated (skills/resume-tailor/SKILL.md step 0).
+
+Test fixtures rebuilt as projected-fill scenarios (test-kit.sh 33f-ii): 4y thin -> READY-1PAGE, 4y deep (8 cards, bank overrules the 1-page prior) -> READY-2PAGE, 12y thin -> READY-1PAGE, 12y deep -> READY-2PAGE. Fixture-building frictions hit and fixed: Selected Impact lines need 2+ proofs each from 2+ role groups, bullets need the role field to satisfy per-role caps, under-5y fixture needed a second employer for the SI two-role rule (3 years total, still under 5).
+
+Suite: 383 passed, 0 failed from source; 384 passed, 0 failed from a clean extracted ZIP with KIT_ZIP set (the extra check is the archive-structure one). Count note: the worker's 376 and the independent 378 were the same run counted two ways (suite counter vs grep of PASS lines; two PASS lines print from subshell contexts where the counter increment is lost). The +7 since is the 6 new recommender assertions plus the fill-strategy test added in the demo rebuild after the previous ZIP.
+
+Package SHA-256 is recorded in ~/workspace/goals/launch-the-ai-job-search-kit/GOAL.md (the hash line cannot live inside the package it hashes).
+
+## Resume-finisher skill (Oct 1, 2026)
+
+New skill skills/resume-finisher/SKILL.md ("the last 20%"): runs after resume-tailor's adversarial review, before the mandatory preview, and re-runs when gap answers come back. The agent re-checks JD priorities against page-1 placement (buried strong proof moves up), sweeps the bank for unused proofs and incomplete story cards, folds unused proofs into weaker lines within per-role bullet caps, and routes anything known about the buyer but absent from the bank to the gap ledger as a question, never onto the page. After editing: re-render, re-run all gates, re-affirm and rebind the review receipt, then report changes line by line with proof citations.
+
+Mechanical core in scripts/lib/finisher.py (stdlib only): sweep (unused proofs + incomplete story cards), placement (buried-proof detection against ranked JD priorities), verify (every number traces to a cited proof, proof IDs resolve, per-role caps hold), ledger-add / ledger-answer (10-gap cap), brief-questions (up to 2, easiest first). Morning-brief gained a "Close the gap" block (skills/morning-brief/SKILL.md v1.2.0): at most 2 ledger questions as a 30-second multiple-choice task, omitted silently when no gaps are open. Gap answers are filed as new atomic proofs via career-kb; existing proofs are never edited.
+
+Tests: scripts/test-resume-finisher.sh, 13 assertions, all green (buried E5 flagged and cleared after move-up, unused E6 folded into weak L4, person-context fact lands in gaps.md as a question and never on the page, brief emits exactly 2 multiple-choice questions, 11th gap refused, invented $500K fails verify, answered gap marked folded by new proof E7). The 13 assertions are kept under the main suite via a single gate in test-kit.sh section 35.
+
+Friction hit during integration: the finisher was built in parallel with the page-target rebuild, so its files shipped in the ZIP but were missing from PACKING_LIST.txt (the suite's "every listed file is present" check still passed, since nothing asserts the reverse). Fixed by listing skills/resume-finisher/SKILL.md, scripts/lib/finisher.py, and scripts/test-resume-finisher.sh in PACKING_LIST.txt before the final rebuild.

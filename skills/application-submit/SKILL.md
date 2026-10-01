@@ -1,0 +1,92 @@
+---
+name: application-submit
+version: "1.0.0"
+description: "Submits approved application packages to employers. Owns the answer bank (the buyer's stored answers to the questions every form asks), fills employer application forms in the browser, and verifies the receipt. Never guesses an answer; stops at anything it cannot answer honestly."
+---
+
+# Application Submit
+
+Runs only when the buyer has auto-apply ON and has approved the staged package for a role. Takes the finished package from resume-tailor and turns it into a real submission, or stops cleanly at the first thing it cannot do honestly.
+
+## The answer bank
+
+`answer-bank.json` holds the buyer's stored answers to the questions every application asks. Schema: `references/answer-bank-schema.json`. It is filled once, at the very first submission, and reused for every later one. The buyer answers in their own words; answers are stored verbatim, never rephrased.
+
+### First-submission intake
+
+Before the first ever submission, run the intake in chat. Ask in two short batches with clickable options, the way extraction does. Prefill each question with the best default from `config.json` so most answers are one tap to confirm.
+
+Batch 1, universal (same in every country):
+
+1. Full legal name (default: config.json name)
+2. Phone (default: config.json phone)
+3. Email (default: config.json email, the dedicated job-search address)
+4. City (default: requirements.cities[0])
+5. LinkedIn profile URL
+6. When can you start / notice period (free text)
+
+Batch 2, universal plus country-specific (country from config.json):
+
+7. Salary expectations: free text with currency (default: requirements.pay_floor, e.g. "CA$130,000 base" or "negotiable"). Never parsed into a number.
+8. Willing to relocate (default: requirements.relocation)
+9. Work authorization: ask in the country's own wording, store the buyer's verbatim answer.
+10. Sponsorship: ask in the country's own wording, store the buyer's verbatim answer.
+11. Voluntary disclosures: explain these are always optional on real forms and the kit defaults them to decline / prefer not to say. The buyer opts in per field or leaves the defaults.
+
+Country wording for questions 9 and 10:
+
+- US: "Are you legally authorized to work in the United States?" / "Will you now or in the future require sponsorship for employment visa status?"
+- CA: "Are you legally authorized to work in Canada?" / "Will you require sponsorship to work in Canada?"
+- UK: "Do you have the right to work in the UK?" / "Do you require visa sponsorship to work in the UK?"
+- AU: "Do you have the right to work in Australia?" / "Will you require sponsorship to work in Australia?"
+- DE: "Do you have a valid work permit for Germany?" / "Do you require visa sponsorship to work in Germany?"
+- Any other country: use that country's standard right-to-work phrasing. If unsure, ask the buyer how employers there usually phrase it and store their wording.
+
+Voluntary disclosure defaults by country (always the decline option unless the buyer explicitly answers otherwise):
+
+- US: gender, race/ethnicity, veteran status, disability status -> "Decline to self-identify"
+- UK: gender, ethnicity, disability (equal opportunities monitoring) -> "Prefer not to say"
+- CA: employment equity groups -> "Decline"
+- Elsewhere: ask the buyer which voluntary questions employers there ask, default every one to decline.
+
+Rules for the bank, always:
+
+- Every answer comes from the buyer in their own words. The agent never rephrases a legal answer into a different meaning.
+- Voluntary disclosures are never guessed and never left to a form's default selection.
+- Any question with no banked answer stops the submission (see below). The agent asks the buyer, banks the answer, and only then continues.
+- The bank is buyer data. Updates never touch it.
+
+## The submission playbook
+
+One role at a time. Never parallel submissions.
+
+1. Open the direct employer application link from the package (never the aggregator redirect). If the link is dead, stage the role as "Needs your attention" with the blocker named and stop.
+2. Fill personal info from config.json and the answer bank. Upload the staged `tailored-resume.pdf`.
+3. Answer the standard questions from the bank. Voluntary disclosures get the banked decline answers.
+4. If the form requires an account before it accepts the application, create one: use the buyer's job-search email from config.json, and get the password from the secrets file (`python3 scripts/lib/kit_secrets.py get-or-create <kit-dir> <employer-domain>` reuses the stored password for that employer or generates and stores a new one). The typed password goes straight into the form, never into chat or logs. Tell the buyer afterward: which employer, which email, and that the password is stored in their kit's secrets file and retrievable on request. Accounts are only ever created inside an approved submission, never unprompted. If signup hits a CAPTCHA, email-verification loop, or anything beyond email plus password, stop and stage the role as "Needs your attention" with the blocker named.
+4. Write a short cover note only if the form requires one; otherwise skip it. Never invent a cover letter.
+5. Submit. Capture the confirmation: confirmation page text or a confirmation number. Write it to the role's `receipt.json`. If the form gives no confirmation at all, only a submitted timestamp, write the timestamp and mark the role `receipt-pending`: a bare timestamp is not proof, and inbox-watch will confirm it from the employer's email or tell the buyer it never landed.
+6. Move the role to `applied` in the tracker, append `SUBMITTED <company> - <title> (<ats or site>)` with the timestamp to `approvals.log`, and hand the role to inbox-watch for email receipt verification.
+
+## Stop rules
+
+Stop the submission and stage the role as "Needs your attention" with the blocker named, whichever mode is on, when any of these appear:
+
+- A CAPTCHA or bot check.
+- An attestation, legal agreement, or background-check consent the buyer has not pre-approved.
+- Any required question with no banked answer. Ask the buyer in chat, bank the answer, then continue from where it stopped.
+- A required salary field that demands a bare number while the bank holds free text like "negotiable". Never convert "negotiable" into a number; ask the buyer.
+- A form that loops, errors repeatedly, or changes its questions mid-flow.
+
+Stopping is not failing. Tell the buyer plainly what stopped it and what they can do. Never work around a stop by guessing, and never submit a form the buyer has not seen the package for.
+
+## Receipt verification
+
+A submission counts when there is proof: a confirmation page, a confirmation number, or the employer's confirmation email (inbox-watch matches it to the role and flips `receipt.json` from `receipt-pending` to confirmed). No proof, no "applied": the role stays staged with the blocker named. A bare submitted timestamp is not proof; it stays `receipt-pending` until the email confirms it.
+
+## What this skill never does
+
+- Never submits without the buyer's explicit yes on the staged package they just saw.
+- Never answers a legal or eligibility question from inference. Work authorization, sponsorship, criminal history, and anything like them come from the bank or the buyer, in the moment.
+- Never creates accounts, never pays, never publishes. Blocked actions stay blocked.
+- Never submits the same role twice. Check `approvals.log` before every submission.

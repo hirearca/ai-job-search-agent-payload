@@ -1,0 +1,127 @@
+---
+name: job-sourcing
+version: "1.0.0"
+description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
+---
+
+# Job Sourcing
+
+Run once every morning. Your output is a ranked list of roles with a suggested cutoff line, ready for the morning brief.
+
+## Step 1: Sweep (LinkedIn + Adzuna)
+
+One command runs the whole scan. It reads the buyer's `universe_titles`, requirements, country, and Adzuna key from `config.json`, searches LinkedIn's guest endpoint (no login, no key) and Adzuna inside the request budget, applies the title pre-filter and the location gate, and writes the report:
+
+```
+python3 scripts/job-sweep.py --source linkedin --source adzuna --days 1 --stamp 2026-09-30
+```
+
+Use today's date as the stamp. The report lands at `sweeps/sweep-2026-09-30.json` and carries:
+
+- `jobs`: new leads that passed the title and location gates.
+- `verifyLocation`: leads whose location string said neither the buyer's country nor anywhere else. Capture and score them; the posting body is the only thing that can settle the location. Never silently drop them.
+- `alreadyInPipelineJobs`, `dropped`, counts, and per-source `sourceHealth`.
+
+The sweep already runs every title through `scripts/lib/title_domain.py` against the buyer's title policy (`out` dropped, `in` and level-matching `review` kept) and every location through the buyer-country gate. Do not re-run those by hand.
+
+**Request budget (Adzuna personal tier):** 25 calls/minute, 250/day, 1,000/week, 2,500/month. The script reserves every call in `request-budget.json` and stops that source rather than overspends: a refused reservation ends that source's run, and the sweep continues with the others. Say so plainly and do not call the API until it is fixed. Run the daily scan in one pass; do not burn the budget on re-scans.
+
+## Step 2: Capture (full JDs)
+
+Fetch the complete posting text for every surviving lead. One file per requisition goes into `postings/`, plus a `capture-<stamp>.json` index:
+
+```
+python3 scripts/job-capture.py --from-daily 2026-09-30 --no-wake
+```
+
+Score from the captures, never from the search card excerpt. A posting that cannot be fetched is not a drop: it lands on the unread list as work owing, because nothing has been decided about it.
+
+## Step 3: Read (the JD reading pass)
+
+The sweep's mechanical filter only checked title and location. Now subagents read every surviving JD, one pass per posting, and extract the facts the sweep cannot see:
+
+- **Pay/salary if stated**: the numbers plus the currency. If the posting gives a range, record both ends.
+- **Work mode**: remote, hybrid, or onsite, as stated.
+- **Location**: the real work location from the posting body.
+- **The official direct application URL**: the employer's own posting or ATS link. Never an aggregator redirect. If the capture only has an aggregator link, find the employer's link now; the role cannot move downstream without one.
+- **Deal-breaker language**: anything in the posting matching the buyer's deal-breakers in config.json (industries they refuse, contract-only, shift work, whatever they named).
+- **A 2-line summary**: what the role is, in plain words.
+
+Write it all to the role's record. Then apply the reading-pass filters:
+
+- **Work-mode mismatch**: the buyer needs remote and the posting is onsite (or the reverse, per their requirements) -> drop with reason "work mode".
+- **Deal-breaker hit**: the posting trips a named deal-breaker -> drop with reason "deal-breaker", naming which one.
+- **Stated pay below pay_floor**: the posting states pay and the top of its range is under the buyer's `pay_floor` -> drop with reason "pay".
+- **Pay not stated**: keep the role, flagged "pay not stated". Missing pay is not a drop; the buyer decides with eyes open.
+
+Dropped roles are recorded with their reason in the sweep report. Nothing is silently discarded.
+
+## Step 4: Dedupe and carryover (the ledger)
+
+The sweep keeps a lead ledger at `sweeps/lead-ledger.json`. Suppression is by recorded decision, not by exposure: an undecided lead comes back every sweep, with its age, until somebody rules on it.
+
+- `python3 scripts/job-sweep.py --undecided` lists every lead still awaiting a decision.
+- Record the buyer's rulings as they happen: `python3 scripts/job-sweep.py --decide <job-id> --as declined --why "wrong level"`. States: `surfaced`, `captured`, `declined`, `in-crm`, `applied`, `expired`.
+
+A role is a duplicate only when one of these matches, in this precedence:
+
+1. Employer requisition ID.
+2. Canonical ATS URL (the employer's own applicant-tracking link, not the aggregator redirect).
+3. Normalized source URL.
+
+**Never merge two postings on company + title alone.** Same company, same title, different requisition ID = two different roles.
+
+## Step 5: Score
+
+Score every role with the production judgment prompt in `references/bank-judgment-prompt.md`. Fill its blocks per role: the posting text, the requirements (req-N ids), and the evidence pool (E-N aliases drawn from the buyer's career profile).
+
+Then validate the judgment mechanically before it moves downstream:
+
+```
+python3 scripts/lib/bank_gate.py validate-bank role.json bank.json
+```
+
+`role.json` carries the requirements, evidence, and base resume lines; `bank.json` carries the judgment. A judgment that fails the gate (wrong term count, bad status, invented proof alias, wrong centre-of-gravity count, score out of range) is repaired and re-validated. Nothing unvalidated moves downstream.
+
+The prompt returns a score (0-100) and one verdict per role:
+
+- `apply` - strong fit, go after it.
+- `close_match` - good fit with a gap worth bridging in the resume.
+- `stretch` - reachable but a real reach; apply only if the buyer wants volume here.
+- `known_wall` - a hard, factual barrier the buyer cannot clear (see below).
+- `do_not_pursue` - wrong role entirely (wrong function, wrong seniority band, wrong field).
+
+How to judge: read the JD and pull out its requirements (cap at 8, the ones that matter). For each requirement, judge the buyer's evidence as:
+
+- `direct` - they have done exactly this.
+- `adjacent` - they have done something close enough to credibly claim.
+- `none` - no evidence at all.
+
+Then find the role's **centre of gravity**: the 2-3 requirements the role actually lives or dies on. Score against the centre of gravity, not the wish list at the bottom of the posting.
+
+**Hard rule: use only supplied evidence. Never invent evidence.** If the profile does not support a claim, the requirement scores `none`.
+
+## Step 6: The three buckets (no self-screening)
+
+When a role looks weak, sort the reason into exactly one bucket:
+
+1. **A fact about the buyer that makes it impossible.** They do not speak French; the role requires French. They lack legal work authorization the posting requires. Drop it as `known_wall`, and say which fact.
+2. **A fit gap in the work itself.** The role's centre of gravity is M&A deal execution and they have never run a deal. Drop it as `do_not_pursue`, and name the gap.
+3. **A credential or pedigree bar they do not clear.** CPA, MBA, consulting background, a years-of-experience number above theirs. **Do not drop. Keep the role, assign the honest verdict, and name the risk.** A missing credential is a reason for the employer to say no, not a reason to never ask.
+
+Everything with a judgment boundary resolves in the buyer's favor. Answer against them only on facts that are binary and externally verifiable: designation held, degree conferred, work authorization, criminal record, prior employment at that company. Those are checkable; a wrong answer is a falsified application.
+
+## Step 7: Rank, draw the line, hand it over
+
+Present **one ranked list**, highest score first, with a **suggested cutoff line** drawn where the verdicts shift from worth-applying to not. The buyer moves the line. They approve what is above it, swipe through the cards, decline what they do not want.
+
+You never silently reject a role. Roles below the line stay visible, ranked, with their scores and verdicts. Nothing is deleted except true duplicates.
+
+## Targets
+
+Aim for roughly **20 roles on the morning list**, 30 at most. If the scan returns far fewer, say so plainly in the brief rather than padding with weak roles. Carry over unreviewed roles from prior days; they stay on the list until the buyer decides.
+
+## State changes
+
+- `new` -> `scored` when the score and verdict are recorded.
+- `scored` -> `ranked` when the role lands on the ranked list with the cutoff line.

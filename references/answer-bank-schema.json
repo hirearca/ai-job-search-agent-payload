@@ -1,0 +1,79 @@
+{
+  "$schema": "answer-bank-schema",
+  "answers": {
+    "availability": {
+      "answer": "2 weeks notice",
+      "question": "When can you start? / Notice period",
+      "source": "buyer, free text in their own words"
+    },
+    "city": {
+      "answer": "Toronto, ON",
+      "question": "City / location",
+      "source": "config.json requirements.cities[0], confirmed by buyer"
+    },
+    "email": {
+      "answer": "daniel.okafor.jobs@gmail.com",
+      "question": "Email address",
+      "source": "config.json email"
+    },
+    "how_heard": {
+      "answer": "Job board",
+      "question": "How did you hear about us?",
+      "source": "default, buyer can change"
+    },
+    "legal_name": {
+      "answer": "Daniel Okafor",
+      "question": "Full legal name",
+      "source": "config.json name, confirmed by buyer"
+    },
+    "linkedin_url": {
+      "answer": "https://www.linkedin.com/in/daniel-okafor-example",
+      "question": "LinkedIn profile URL",
+      "source": "buyer"
+    },
+    "phone": {
+      "answer": "+1 416 555 0132",
+      "question": "Phone number",
+      "source": "config.json phone, confirmed by buyer"
+    },
+    "relocation": {
+      "answer": "No",
+      "question": "Willing to relocate?",
+      "source": "config.json requirements.relocation, confirmed by buyer"
+    },
+    "salary_expectation": {
+      "answer": "CA$130,000 base",
+      "question": "Salary expectations",
+      "source": "config.json requirements.pay_floor, confirmed by buyer; free text with currency, never parsed into a number"
+    },
+    "sponsorship": {
+      "answer": "No",
+      "question": "Will you now or in the future require sponsorship for employment visa status?",
+      "source": "buyer, free text in their own words. Question wording is country-specific."
+    },
+    "voluntary_disclosures": {
+      "answer": {
+        "disclosure_1": "Decline to self-identify",
+        "disclosure_2": "Decline to self-identify"
+      },
+      "question": "Voluntary self-identification (EEO / equal opportunities / employment equity)",
+      "source": "opt-out defaults. These fields are always voluntary on real forms. The agent selects the decline / prefer-not-to-say option unless the buyer explicitly gave a different answer. Never guessed, never left to a form default."
+    },
+    "work_authorization": {
+      "answer": "Yes, Canadian citizen",
+      "question": "Are you legally authorized to work in Canada?",
+      "source": "buyer, free text in their own words. Question wording is country-specific; the answer is always the buyer's verbatim words."
+    }
+  },
+  "country": "CA",
+  "description": "Schema for answer-bank.json: the buyer's stored answers to the kinds of questions every application form asks. Filled once, at the first submission, by the application-submit skill. Reused for every later submission. Never guessed: every answer comes from the buyer in their own words.",
+  "note": "country is the ISO 3166-1 alpha-2 code from config.json. It drives which country-specific questions were asked (work authorization wording, voluntary disclosure block). Universal questions are the same everywhere.",
+  "rules": [
+    "Every answer is stored in the buyer's own words. The agent never rephrases a legal answer (work authorization, sponsorship) into a different meaning.",
+    "Salary is free text with the buyer's currency. If a form demands a bare number and the bank holds free text like 'negotiable', the submission stops and the buyer is asked; the agent never converts 'negotiable' into a number.",
+    "Voluntary disclosures default to decline / prefer not to say in every country. The buyer opts in explicitly or not at all.",
+    "Any question with no banked answer stops the submission. The agent asks the buyer, banks the answer, and only then continues. It never invents one.",
+    "The bank is buyer data. Updates never touch it; the update-pack skill leaves it alone."
+  ],
+  "schema_version": 1
+}
