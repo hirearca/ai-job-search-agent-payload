@@ -45,6 +45,10 @@ Then present the **role cards**, one per role on the ranked list, highest fit fi
 
 Roles the buyer declines move to Withdrawn and leave the list. Roles they approve move from New to Up Next and enter the application queue: each approved role gets a tailored resume shown to the buyer for package approval; with auto-apply on it is then submitted and receipt-verified, with auto-apply off (the default) the buyer submits the staged package themselves. Use the message templates in `references/buyer-messages.md` for approval and decline wording.
 
+## The apply link on each card
+
+Before a role card goes in front of the buyer, resolve its compliant apply link into the canonical role's `canonical_url` (tag `direct` in `field_provenance`). Precedence: (1) the company's own posting or ATS link, (2) the LinkedIn version of the posting as fallback, (3) Adzuna never. The final apply link must never be an Adzuna link. A card without a compliant link stays off the list until one is resolved. The Apply control always points at this link, never at an aggregator redirect.
+
 ## When they decline: ask why
 
 A decline without a reason is a wasted signal. When the buyer swipes decline on a role, ask why with one-tap chips: **pay**, **work mode**, **company**, **title fit**, **location**, **other**, plus optional free text if they want to say more. Skipping is allowed: the decline is still recorded either way. Never badger; one ask, then move on.

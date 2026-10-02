@@ -60,6 +60,10 @@ from title_domain import (  # noqa: E402
 from request_budget import (  # noqa: E402
     BudgetStateError, SourceRequestBudget,
 )
+from role_schema import (  # noqa: E402
+    normalize_adzuna,
+    normalize_linkedin,
+)
 
 
 def _buyer_config():
@@ -549,9 +553,14 @@ def src_linkedin(days):
                 if not title or jid in seen_ids:
                     continue
                 seen_ids.add(jid)
-                out.append(dict(source="linkedin", id="li-" + jid, title=title,
-                                company=comp, location=loc, posted=posted,
-                                url=link, query=f"{kw} / {locn}"))
+                lead = dict(source="linkedin", id="li-" + jid, title=title,
+                            company=comp, location=loc, posted=posted,
+                            url=link, query=f"{kw} / {locn}")
+                # Canonical role, schema_version 1: every source normalizes
+                # into references/role-schema.json at the boundary. The lead's
+                # own fields stay exactly as they were; the role rides along.
+                lead["role"] = normalize_linkedin(lead)
+                out.append(lead)
             if not page_ids:
                 state["done"] = True
             elif len(cards) < 10:
@@ -678,7 +687,7 @@ def src_adzuna(days):
                 location = str((job.get("location") or {}).get("display_name") or "").strip()
                 if location and _COUNTRY_NAME.casefold() not in location.casefold():
                     location += f", {_COUNTRY_NAME}"
-                out.append(dict(
+                lead = dict(
                     source="adzuna",
                     id="adzuna-" + job_id,
                     title=html.unescape(title),
@@ -690,7 +699,14 @@ def src_adzuna(days):
                     source_url=f"https://www.adzuna.{_ADZUNA_DOMAIN}/details/{job_id}",
                     description_excerpt=html.unescape(str(job.get("description") or "")).strip(),
                     query=f"adzuna {query} / {where}",
-                ))
+                )
+                # Canonical role, schema_version 1: the adapter takes the raw
+                # Adzuna dict (salary_min/max are direct, not parsed). The
+                # lead's own fields stay exactly as they were.
+                lead["role"] = normalize_adzuna(
+                    job, country_code=_COUNTRY_CODE,
+                    query=f"adzuna {query} / {where}")
+                out.append(lead)
             count = data.get("count")
             if not results or not page_ids or (isinstance(count, int) and page_no * ADZUNA_RESULTS_PER_QUERY >= count) or len(results) < ADZUNA_RESULTS_PER_QUERY:
                 state["done"] = True
@@ -1277,6 +1293,10 @@ def dedupe_exact_seats(raw):
                                              set(other.get("sourceIds", [])))
                 merged["provenance"] = list(merged.get("provenance", [])) + \
                     list(other.get("provenance", []))
+                # A bridged row's canonical role survives when the survivor
+                # has none of its own.
+                if "role" not in merged and isinstance(other.get("role"), dict):
+                    merged["role"] = other["role"]
                 for key, value in list(key_to_group.items()):
                     if value == other_id:
                         key_to_group[key] = group_id
@@ -1298,6 +1318,8 @@ def dedupe_exact_seats(raw):
                 merged.setdefault("provenance", []).append({
                     "source": job.get("source"), "id": job.get("id"), "url": job.get("url"),
                 })
+                if "role" not in merged and isinstance(job.get("role"), dict):
+                    merged["role"] = job["role"]
         for key in _identity_keys(groups[group_id]):
             key_to_group[key] = group_id
         for key in keys:
@@ -1548,6 +1570,10 @@ def main():
         canonical_id = _reuse_ledger_id(j, ledger_index)
         if canonical_id:
             j["id"] = canonical_id
+        # The canonical role's first_seen is this sweep's stamp; the ledger's
+        # firstSurfaced below tracks repeats across sweeps.
+        if isinstance(j.get("role"), dict):
+            j["role"]["dates"]["first_seen"] = stamp
         if j["id"] in ids:
             continue
         ids.add(j["id"])

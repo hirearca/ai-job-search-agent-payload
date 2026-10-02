@@ -22,6 +22,8 @@ Use today's date as the stamp. The report lands at `sweeps/sweep-2026-09-30.json
 - `verifyLocation`: leads whose location string said neither the buyer's country nor anywhere else. Capture and score them; the posting body is the only thing that can settle the location. Never silently drop them.
 - `alreadyInPipelineJobs`, `dropped`, counts, and per-source `sourceHealth`.
 
+Every lead also carries a canonical `role` object: the one role shape every source normalizes into at the ingestion boundary, defined in `references/role-schema.json` (schema_version 1). It holds the stable role id, title, company, structured location, work mode, pay with its origin (`direct` = the source published numbers or the employer wrote them, `parsed` = scraped from markup, `inferred` = filled by rule, never stated), dates, a `requirements` list for slicing by skill, and a `field_provenance` map tagging where each field came from. Field mapping lives in `scripts/lib/role_schema.py`, which is deliberately dumb: it maps fields and validates shape only, never interprets. All semantic fill is your job in the reading pass (Step 3): you read the posting text and write the canonical fields yourself, each tagged with provenance. Scoring input and the morning brief read from the canonical role.
+
 The sweep already runs every title through `scripts/lib/title_domain.py` against the buyer's title policy (`out` dropped, `in` and level-matching `review` kept) and every location through the buyer-country gate. Do not re-run those by hand.
 
 **Request budget (Adzuna personal tier):** 25 calls/minute, 250/day, 1,000/week, 2,500/month. The script reserves every call in `request-budget.json` and stops that source rather than overspends: a refused reservation ends that source's run, and the sweep continues with the others. Say so plainly and do not call the API until it is fixed. Run the daily scan in one pass; do not burn the budget on re-scans.
@@ -58,11 +60,20 @@ The sweep's mechanical filter only checked title and location. Now subagents rea
 - **Pay/salary if stated**: the numbers plus the currency. If the posting gives a range, record both ends.
 - **Work mode**: remote, hybrid, or onsite, as stated.
 - **Location**: the real work location from the posting body.
-- **The official direct application URL**: the employer's own posting or ATS link. Never an aggregator redirect. If the capture only has an aggregator link, find the employer's link now; the role cannot move downstream without one.
-- **Deal-breaker language**: anything in the posting matching the buyer's deal-breakers in config.json (industries they refuse, contract-only, shift work, whatever they named).
-- **A 2-line summary**: what the role is, in plain words.
+- **The application URL as found**: keep whatever apply link the capture found, aggregator or otherwise. No link-hunt in the reading pass; the direct application URL gets resolved at brief time (Step 7), only for roles going in front of the buyer.
 
-Write it all to the role's record. Then apply the reading-pass filters:
+Write it all into the role's canonical `role` object (the schema in `references/role-schema.json`), not just the prose record. You are the semantic layer; the script only checks shape. For each field you fill, tag its origin in `field_provenance`: `direct` when the employer's own words stated it, `parsed` when you pulled it out of markup, `inferred` when a rule filled it and the posting never said it. Precedence: what the JD text says beats what the API said beats what the card parse said.
+
+- `pay`: the stated numbers plus currency in `min`/`max`/`currency`, the verbatim pay sentence quoted in `raw_text`, `source: direct`. Pay not stated: leave the numbers null, `source: inferred`, and flag "pay not stated". Never invent a number.
+- `work_mode`: `remote`, `hybrid`, or `onsite` only when the posting states it; `unknown` otherwise, never guessed.
+- `location`: the real work location from the posting body in `raw`, plus `city`/`region`/`country` when stated, `is_remote` when the posting says remote. `source: direct`.
+- `employment_type`: full-time, contract, part-time, whatever the posting states; null when unstated.
+- `deal_breakers_hit`: the named deal-breakers tripped, plus the verbatim sentence in `reading.deal_breaker_language`.
+- `reading.summary_2line`: what the role is, in plain words.
+- `description_ref`: the path to this posting's file under `postings/`.
+- Stamp `dates.verified_at` with now.
+
+Then apply the reading-pass filters:
 
 - **Work-mode mismatch**: the buyer needs remote and the posting is onsite (or the reverse, per their requirements) -> drop with reason "work mode".
 - **Deal-breaker hit**: the posting trips a named deal-breaker -> drop with reason "deal-breaker", naming which one.
@@ -112,6 +123,8 @@ How to judge: read the JD and pull out its requirements (cap at 8, the ones that
 - `adjacent` - they have done something close enough to credibly claim.
 - `none` - no evidence at all.
 
+Write the extracted requirements into the canonical role's `requirements` array: one entry per requirement with its `req_id` (matching the judgment's req-N ids), a short `label` in the employer's own words, and a `category` of `skill`, `credential`, `experience`, or `other`. Tag `requirements` as `direct` in `field_provenance`. This is the queryable list the buyer slices by ("which roles want Python"); keep it tight and literal, never padded.
+
 Then find the role's **centre of gravity**: the 2-3 requirements the role actually lives or dies on. Score against the centre of gravity, not the wish list at the bottom of the posting.
 
 **Hard rule: use only supplied evidence. Never invent evidence.** If the profile does not support a claim, the requirement scores `none`.
@@ -129,6 +142,16 @@ Everything with a judgment boundary resolves in the buyer's favor. Answer agains
 ## Step 7: Rank, draw the line, hand it over
 
 Present **one ranked list**, highest score first, with a **suggested cutoff line** drawn where the verdicts shift from worth-applying to not. The buyer moves the line. They approve what is above it, swipe through the cards, decline what they do not want.
+
+## Resolve the apply link (brief time only)
+
+For each role placed on the ranked list, resolve a compliant apply link into the canonical role's `canonical_url`, tagged `direct` in `field_provenance`. Precedence:
+
+1. The company's own posting or ATS link.
+2. The LinkedIn version of the posting, as fallback.
+3. Adzuna never. The final apply link must never be an Adzuna link.
+
+Roles below the cutoff line keep whatever link the reading pass found; no link-hunt for roles the buyer will never see. A role on the list without a compliant link does not go in front of the buyer until one is resolved.
 
 You never silently reject a role. Roles below the line stay visible, ranked, with their scores and verdicts. Nothing is deleted except true duplicates.
 

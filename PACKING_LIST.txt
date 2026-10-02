@@ -19,6 +19,7 @@ references/resume-draft-prompt.md
 references/resume-review-prompt.md
 references/resume-wording-prompt.md
 references/scoring-rubric.md
+references/role-schema.json
 references/verdict-definitions.md
 scripts/job-capture.py
 scripts/job-sweep.py
@@ -32,6 +33,7 @@ scripts/lib/kit_secrets.py
 scripts/lib/render_resume.py
 scripts/lib/request-pacer.js
 scripts/lib/request_budget.py
+scripts/lib/role_schema.py
 scripts/lib/title_domain.py
 scripts/test-kit.sh
 scripts/test-resume-finisher.sh

@@ -2331,7 +2331,95 @@ expect("expansion from linked proofs passes", rc == 0)
 print("FILL-OK" if not fails else "FILL-BAD")
 PYEOF
 
-# 35. Resume-finisher mechanical core: 13 assertions live in
+# 35. Canonical role schema: references/role-schema.json is the one role
+# shape every source normalizes into; scripts/lib/role_schema.py holds the
+# dumb mechanical parts only (field mapping + shape validation). The agent
+# does all semantic fill in the reading pass; no test asserts semantic
+# extraction from raw HTML or text.
+JOB_SEARCH_KIT="$T/job-search-kit" python3 - "$KIT" <<'PYEOF' 2>/dev/null \
+  && ok "role-schema: adapters and validator run" || bad "role-schema import"
+import json, sys
+kit = sys.argv[1]
+sys.path.insert(0, f"{kit}/scripts/lib")
+import role_schema as rs
+
+schema = json.load(open(f"{kit}/references/role-schema.json"))
+assert schema["$schema"].endswith("draft/2020-12/schema"), "draft 2020-12"
+assert schema["properties"]["schema_version"]["const"] == 1
+assert "requirements" in schema["properties"], "requirements array in schema"
+
+adz = {"id": 424242, "title": "Senior Financial Analyst",
+       "company": {"display_name": "Acme Corp"},
+       "location": {"display_name": "Toronto"},
+       "created": "2026-10-01T09:00:00Z",
+       "salary_min": 120000, "salary_max": 150000,
+       "redirect_url": "https://www.adzuna.ca/land/ad/424242",
+       "description": "Own the forecast."}
+r = rs.normalize_adzuna(adz, country_code="ca",
+                        query="adzuna test", first_seen="2026-10-02",
+                        fetched_at="2026-10-02T08:00:00+00:00")
+assert r["role_id"] == "adzuna-424242", r["role_id"]
+assert r["pay"] == {"min": 120000.0, "max": 150000.0, "currency": "CAD",
+                    "source": "direct",
+                    "raw_text": "CAD 120,000\u2013150,000 (Adzuna indexed)"}, r["pay"]
+assert r["field_provenance"]["pay"] == "direct"
+assert r["req_id"] is None and r["canonical_url"] is None
+assert r["requirements"] == [], "requirements start empty, agent fills"
+assert r["location"]["raw"] == "Toronto", "location.raw is verbatim, no interpretation"
+assert rs.validate_role(r) == [], rs.validate_role(r)
+
+thin = dict(adz); thin.pop("salary_min"); thin.pop("salary_max")
+r2 = rs.normalize_adzuna(thin, country_code="ca", first_seen="2026-10-02")
+assert r2["pay"]["min"] is None and r2["pay"]["max"] is None
+assert r2["pay"]["source"] == "inferred", r2["pay"]
+assert rs.validate_role(r2) == []
+
+li = {"id": "li-998877", "title": "FP&A Manager", "company": "Beta Inc",
+      "location": "Toronto, Ontario", "posted": "2026-10-01",
+      "url": "https://www.linkedin.com/jobs/view/998877",
+      "query": "FP&A / Toronto"}
+r3 = rs.normalize_linkedin(li, first_seen="2026-10-02",
+                           fetched_at="2026-10-02T08:00:00+00:00")
+assert r3["role_id"] == "li-998877", r3["role_id"]
+assert r3["pay"]["source"] == "inferred" and r3["pay"]["min"] is None
+assert r3["field_provenance"]["title"] == "parsed"
+assert r3["canonical_url"] is None
+assert rs.validate_role(r3) == []
+
+# requirements: the agent's scoring step writes these; the validator checks
+# shape only (req_id/label/category, category enum).
+rq = json.loads(json.dumps(r3))
+rq["requirements"] = [
+    {"req_id": "req-1", "label": "Own the monthly forecast", "category": "skill"},
+    {"req_id": "req-2", "label": "CPA designation", "category": "credential"},
+    {"req_id": "req-3", "label": "8+ years progressive experience", "category": "experience"},
+]
+rq["field_provenance"]["requirements"] = "direct"
+assert rs.validate_role(rq) == [], rs.validate_role(rq)
+
+bad1 = dict(r3); del bad1["title"]
+assert any("title" in e for e in rs.validate_role(bad1)), "missing title must fail"
+bad2 = json.loads(json.dumps(r3)); bad2["pay"]["source"] = "guessed"
+assert any("pay.source" in e for e in rs.validate_role(bad2)), "bad enum must fail"
+bad3 = json.loads(json.dumps(r3)); bad3["field_provenance"]["pay"] = "vibes"
+assert rs.validate_role(bad3) != [], "bad provenance must fail"
+bad4 = json.loads(json.dumps(rq)); bad4["requirements"][0]["category"] = "magic"
+assert any("category" in e for e in rs.validate_role(bad4)), "bad requirement category must fail"
+bad5 = json.loads(json.dumps(rq)); del bad5["requirements"][1]["req_id"]
+assert any("req_id" in e for e in rs.validate_role(bad5)), "requirement missing req_id must fail"
+print("ROLE-SCHEMA-OK")
+PYEOF
+# The sweep wires the adapters: normalize_* must be importable in its namespace.
+JOB_SEARCH_KIT="$T/job-search-kit" python3 -c "
+src = open('$KIT/scripts/job-sweep.py').read().split('if __name__')[0]
+g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-sweep.py'}
+exec(compile(src, 's', 'exec'), g)
+assert callable(g['normalize_adzuna']) and callable(g['normalize_linkedin'])
+" 2>/dev/null && ok "sweep: canonical adapters wired" || bad "sweep adapter wiring"
+! grep -q "—" "$KIT/scripts/lib/role_schema.py" "$KIT/references/role-schema.json" \
+  && ok "role-schema: no em dashes" || bad "em dash in role-schema files"
+
+# 36. Resume-finisher mechanical core: 13 assertions live in
 # scripts/test-resume-finisher.sh; this gate keeps them under the one suite.
 if bash "$KIT/scripts/test-resume-finisher.sh" > /tmp/finisher-suite.log 2>&1; then
   ok "finisher: mechanical core 13/13 green"
