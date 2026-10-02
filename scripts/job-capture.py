@@ -182,6 +182,18 @@ CREDENTIAL = re.compile(r"\b(cpa|cma|cfa|mba|acca|cima|p\.?eng|pmp|cscp|cphr|"
                         r"chartered\s+(?:accountant|financial\s+analyst))\b", re.I)
 TERM = re.compile(r"\b(contract|fixed[- ]term|maternity|parental leave|"
                   r"\d{1,2}[- ]month|temporary|interim)\b", re.I)
+# The employer's own words for a dead posting. Mechanical half of the
+# legitimacy check (see the job-sourcing skill, Step 2b): catches
+# "this position has been filled" in captured text. Removals and 404s
+# need the agent's URL re-fetch; no text scan can see those.
+EXPIRED = re.compile(
+    r"\b(this position has been filled|"
+    r"position (?:has been |is )?(?:filled|closed)|"
+    r"no longer accepting applications?|"
+    r"applications? (?:are|is) (?:now )?closed|"
+    r"(?:this |the )?(?:job|posting|requisition) (?:has |is )?"
+    r"(?:expired|closed|removed|no longer available)|"
+    r"this requisition is no longer (?:available|open))\b", re.I)
 
 
 # Tags that end a line of thought. A JD is mostly bullets and short paragraphs,
@@ -445,6 +457,19 @@ def sentences(text):
             if len(s.strip()) > 12]
 
 
+def expired_language(text):
+    """First expired-posting sentence in the text, or None.
+
+    Mechanical half of the legitimacy check: the employer's own
+    "this position has been filled" language. The agent still re-fetches
+    the canonical URL for 404s and removals, which no text scan can see.
+    """
+    for s in sentences(text):
+        if EXPIRED.search(s):
+            return s
+    return None
+
+
 def scan(text):
     """The deciding sentences, quoted whole, grouped by what they decide.
 
@@ -691,7 +716,15 @@ def main():
                     help="skip the completion wake (smoke tests, single URLs)")
     ap.add_argument("--detach", action="store_true",
                     help="relaunch in own session so chat teardown cannot kill it")
+    ap.add_argument("--check-expired", metavar="FILE",
+                    help="scan a captured posting file for expired-posting "
+                         "language; prints the sentence found, or 'clean'")
     a = ap.parse_args()
+    if a.check_expired:
+        text = pathlib.Path(a.check_expired).read_text(encoding="utf-8")
+        hit = expired_language(text)
+        print(hit if hit else "clean")
+        return 0
     if not (a.url or a.from_daily):
         ap.error("need --from-daily or --url")
 

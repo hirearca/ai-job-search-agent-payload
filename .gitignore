@@ -1,3 +1,5 @@
 *.zip
 *.bak
 .env
+__pycache__/
+*.pyc

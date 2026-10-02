@@ -138,7 +138,18 @@ assert g['blocked']('Acme Corp', 'Analyst', '') == 'banned employer'
 assert g['blocked']('Beta Inc', 'Analyst', '') is None
 assert g['where']('Toronto, Ontario', '') == 'home-area'
 assert g['wake_me']() is None
+assert g['expired_language']('Senior Analyst. This position has been filled. Thanks.') == 'This position has been filled.'
+assert g['expired_language']('Senior Analyst. We are no longer accepting applications for this role.') is not None
+assert g['expired_language']('Senior Analyst. Own the monthly forecast for a \$60M division.') is None
 " 2>/dev/null && ok "capture: blocks, geography, and no-op wake" || bad "capture rules"
+printf 'Senior Analyst. This position has been filled. Thanks.\n' > "$T/exp.md"
+python3 "$KIT/scripts/job-capture.py" --check-expired "$T/exp.md" 2>/dev/null | grep -q "This position has been filled" \
+  && ok "capture: --check-expired flags expired language" || bad "capture --check-expired"
+printf 'Senior Analyst. Own the monthly forecast.\n' > "$T/clean.md"
+python3 "$KIT/scripts/job-capture.py" --check-expired "$T/clean.md" 2>/dev/null | grep -q "^clean$" \
+  && ok "capture: --check-expired says clean when clean" || bad "capture --check-expired clean"
+grep -q "Step 2b" "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "sourcing: legitimacy verification step documented" || bad "sourcing Step 2b"
 
 # 6. Bank gate: good judgment passes, bad judgment fails.
 cat > "$T/bank_good.json" <<'EOF'
@@ -156,6 +167,27 @@ cat > "$T/bank_bad.json" <<'EOF'
 EOF
 python3 "$KIT/scripts/lib/bank_gate.py" validate-bank "$T/role.json" "$T/bank_bad.json" >/dev/null 2>&1 \
   && bad "bank gate: invented proof should fail" || ok "bank gate: invented proof rejected"
+cat > "$T/bank_prov.json" <<'EOF'
+{"schema_version": 1, "score": 82, "verdict": "close_match", "terms": [
+ {"requirement_id": "req-1", "evidence_status": "direct", "proof_ids": ["E1"], "centre_of_gravity": true, "provenance": "JD-wording"},
+ {"requirement_id": "req-2", "evidence_status": "adjacent", "proof_ids": ["E2"], "centre_of_gravity": true, "provenance": "structure"},
+ {"requirement_id": "req-3", "evidence_status": "none", "proof_ids": [], "centre_of_gravity": false, "provenance": "estimate"}]}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-bank "$T/role.json" "$T/bank_prov.json" >/dev/null 2>&1 \
+  && ok "bank gate: provenance labels validate" || bad "bank gate provenance"
+cat > "$T/bank_prov_bad.json" <<'EOF'
+{"schema_version": 1, "score": 82, "verdict": "close_match", "terms": [
+ {"requirement_id": "req-1", "evidence_status": "direct", "proof_ids": ["E1"], "centre_of_gravity": true, "provenance": "vibes"},
+ {"requirement_id": "req-2", "evidence_status": "adjacent", "proof_ids": ["E2"], "centre_of_gravity": true},
+ {"requirement_id": "req-3", "evidence_status": "none", "proof_ids": [], "centre_of_gravity": false}]}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-bank "$T/role.json" "$T/bank_prov_bad.json" >/dev/null 2>&1 \
+  && bad "bank gate: bad provenance should fail" || ok "bank gate: bad provenance rejected"
+grep -q "provenance" "$KIT/references/bank-judgment-prompt.md" \
+  && grep -q "estimates never drive a top-band score" "$KIT/references/bank-judgment-prompt.md" \
+  && grep -q "Weight provenance" "$KIT/references/scoring-rubric.md" \
+  && ok "scoring: provenance labels and estimate cap documented" \
+  || bad "scoring: provenance docs missing"
 
 # 7. Wording gate: clean edits pass, phantom numbers go to repair.
 cat > "$T/word_good.json" <<'EOF'
@@ -725,6 +757,9 @@ cat > "$T/kit/applications/bmo-role/role.json" <<'EOF'
  "stage": "Decision", "score": 85, "next_step": "Declined by buyer, retained as backup",
  "updated": "2026-09-30", "source": "linkedin"}
 EOF
+cat > "$T/kit/applications/bmo-role/bank.json" <<'EOF'
+{"schema_version": 1, "score": 92, "verdict": "apply", "terms": []}
+EOF
 cat > "$T/kit/applications/bmo-role/outcome.json" <<'EOF'
 {"result": "rejection", "date": "2026-09-30", "stage_reached": "Decision",
  "feedback": "Great background but we need deeper public company experience."}
@@ -744,10 +779,26 @@ grep -q "score.*/100\|Fit [0-9]" "$T/kit/tracker.html" \
 JOB_SEARCH_KIT="$T/kit" python3 "$KIT/scripts/outcome-review.py" 2>/dev/null \
   | grep -q "rejection: 1" && ok "outcome-review: summarizes closed roles" \
   || bad "outcome-review summary"
+JOB_SEARCH_KIT="$T/kit" python3 "$KIT/scripts/outcome-review.py" 2>/dev/null \
+  | grep -q "band 90-100: 1 closed, 1 interviewed (100%), 0 offers (0%)" \
+  && ok "outcome-review: calibration table joins score from bank.json" \
+  || bad "outcome-review calibration band"
+JOB_SEARCH_KIT="$T/kit" python3 "$KIT/scripts/outcome-review.py" 2>/dev/null \
+  | grep -q "verdict apply: 1 closed" \
+  && ok "outcome-review: calibration table breaks down by verdict" \
+  || bad "outcome-review calibration verdict"
 rm -rf "$T/kit2" && mkdir -p "$T/kit2/applications"
 JOB_SEARCH_KIT="$T/kit2" python3 "$KIT/scripts/outcome-review.py" 2>/dev/null \
   | grep -q "no recorded outcomes" && ok "outcome-review: honest when empty" \
   || bad "outcome-review empty case"
+rm -rf "$T/kit3" && mkdir -p "$T/kit3/applications/noscore-role"
+cat > "$T/kit3/applications/noscore-role/outcome.json" <<'EOF'
+{"result": "ghosted", "date": "2026-09-30", "stage_reached": "Applied", "feedback": ""}
+EOF
+JOB_SEARCH_KIT="$T/kit3" python3 "$KIT/scripts/outcome-review.py" 2>/dev/null \
+  | grep -q "no recorded scores on closed roles yet" \
+  && ok "outcome-review: honest when closed roles have no scores" \
+  || bad "outcome-review no-score case"
 grep -q "update-pack" "$KIT/PACKING_LIST.txt" \
   && ok "packing: update-pack skill ships" || bad "update-pack not packed"
 python3 -c "import json; json.load(open('$KIT/references/config-schema.json'))" \
@@ -962,6 +1013,12 @@ grep -qi "declines.json" "$KIT/skills/morning-brief/SKILL.md" \
   && grep -q "title_keywords" "$KIT/skills/morning-brief/SKILL.md" \
   && ok "brief: decline why recorded to declines.json" \
   || bad "brief: decline why missing"
+# 29g-ii. Morning-brief has the hiring-contact lookup for approved roles.
+grep -q "Who to write to" "$KIT/skills/morning-brief/SKILL.md" \
+  && grep -q "never invent a name" "$KIT/skills/morning-brief/SKILL.md" \
+  && grep -q "Hiring-contact outreach draft" "$KIT/references/buyer-messages.md" \
+  && ok "brief: hiring-contact lookup with outreach template" \
+  || bad "brief: hiring-contact lookup missing"
 # 29h. Interview-prep has dossier, transcript analysis, assessment pack.
 grep -qi "leadership" "$KIT/skills/interview-prep/SKILL.md" \
   && grep -qi "company health" "$KIT/skills/interview-prep/SKILL.md" \
@@ -1511,9 +1568,10 @@ print(f"CALIBRATION-OK (page1={p1}, constant={g.PAGE_CAPACITY_CHARS})" if drift 
       else f"DRIFT: page1={p1} vs {g.PAGE_CAPACITY_CHARS}")
 PYEOF
 # 33f. kb-readiness: structural hard gate, page-target recommender, families.
-python3 - "$T" <<'PYEOF' 2>/dev/null
+python3 - "$T" "$KIT" <<'PYEOF' 2>/dev/null
 import json, sys
 t = sys.argv[1]
+kit_root = sys.argv[2]
 ENTITIES = [
     {"entity_id": "ent-acme", "name": "Acme Corp", "type": "employer", "aliases": []},
     {"entity_id": "ent-beta", "name": "BetaCo", "type": "employer", "aliases": []},
@@ -1575,11 +1633,12 @@ json.dump(bank(proofs, lines_np), open(t + "/kb_noprofile.json", "w"))
 # Variant: duplicate proof text.
 proofs_dp = list(proofs) + [("E99", proofs[4][1], ["ent-acme"], ["x"], "interview", [])]
 json.dump(bank(proofs_dp, lines), open(t + "/kb_dupe.json", "w"))
-# Projected-fill fixtures for the page-target recommender (33f-ii): years
-# of experience set the prior, the bank's projected fill casts the final
-# vote. A deep bank is 8 complete story cards (context/mechanism/obstacle/
-# outcome proofs sharing a story: tag) plus full-length renderable lines;
-# a thin bank fills about one page.
+# Projected-fill fixtures for the page-target recommender (33f-ii): the
+# bank's projected fill casts the final vote. A deep bank is 8 complete
+# story cards (context/mechanism/obstacle/outcome proofs sharing a story:
+# tag) plus full-length renderable lines; a thin bank fills about one
+# page. KIT arrives as argv[2] so fixtures can import bank_gate for
+# projection math.
 def pbank(entities, proof_specs, line_dicts):
     proofs = [{"proof_id": pid, "text": text, "tags": tags, "entity_ids": eids,
                "source": source, "quotes": quotes}
@@ -1718,6 +1777,28 @@ json.dump(kb_big, open(t + "/kb_big.json", "w"))
 json.dump({"families": [{"name": "FP&A", "tags": ["forecasting"]},
                         {"name": "Treasury", "tags": ["treasury"]}]},
           open(t + "/families.json", "w"))
+# (e) Borderline-band regression (33f-iii): last-page fill in [80%, 85%)
+# of capacity must NEVER recommend READY-2PAGE, whatever the years. Pad
+# the thin bank with one tuned bullet so the projection lands in the old
+# borderline band, for both the under-5 and 12-year priors.
+def borderline_bank(entities, employers, target_fill=0.82):
+    import os
+    sys.path.insert(0, os.path.join(kit_root, "scripts", "lib"))
+    import bank_gate
+    kb = thin_bank(entities, employers)
+    cards = bank_gate._complete_story_cards(kb["proofs"])
+    cap = bank_gate.PAGE_CAPACITY_CHARS
+    pad = int(cap + target_fill * cap) - bank_gate._projected_chars(kb, cards)
+    assert pad > 200, "thin bank too deep for a borderline fixture"
+    kb["base_lines"].append({
+        "line_id": "L-pad",
+        "text": ("Closed the books cleanly every month. " * ((pad // 37) + 2))[:pad],
+        "proof_ids": ["E-t1"], "section": "scope"})
+    fill = (bank_gate._projected_chars(kb, cards) - cap) / cap
+    assert 0.80 <= fill < 0.85, f"fixture missed the borderline band: {fill:.3f}"
+    return kb
+json.dump(borderline_bank(ENT_4Y, ["ent-acme", "ent-beta"]), open(t + "/kb_4y_borderline.json", "w"))
+json.dump(borderline_bank(ENT_12Y, ["ent-acme", "ent-beta"]), open(t + "/kb_12y_borderline.json", "w"))
 print("READINESS-FIXTURES-OK")
 PYEOF
 python3 "$GATE" kb-readiness "$T/kb_noproof.json" >/dev/null 2>&1 \
@@ -1742,7 +1823,8 @@ python3 "$GATE" kb-readiness "$T/kb_small.json" 2>&1 | grep -q "LIGHT" \
   && ok "readiness: LIGHT warning is explicit" || bad "readiness: LIGHT warning"
 python3 "$GATE" kb-readiness "$T/kb_big.json" 2>/dev/null | grep -q '"page_target": "READY-2PAGE"' \
   && ok "readiness: deep bank recommends READY-2PAGE" || bad "readiness: READY-2PAGE"
-# 33f-ii. Projected-fill recommender: years set the prior, the bank votes.
+# 33f-ii. Projected-fill recommender: years are reported as an
+# informational prior only; the bank's projected fill casts the final vote.
 python3 "$GATE" kb-readiness "$T/kb_4y_thin.json" 2>/dev/null | grep -q '"page_target": "READY-1PAGE"' \
   && ok "readiness: under-5y thin bank -> READY-1PAGE" || bad "readiness: 4y thin"
 python3 "$GATE" kb-readiness "$T/kb_4y_deep.json" 2>/dev/null | grep -q '"page_target": "READY-2PAGE"' \
@@ -1753,6 +1835,15 @@ python3 "$GATE" kb-readiness "$T/kb_12y_deep.json" 2>/dev/null | grep -q '"page_
   && ok "readiness: 12y deep bank -> READY-2PAGE" || bad "readiness: 12y deep"
 python3 "$GATE" kb-readiness "$T/kb_4y_deep.json" 2>/dev/null | grep -q '"years_prior": "READY-1PAGE"' \
   && ok "readiness: reports the years prior alongside the vote" || bad "readiness: years prior"
+# 33f-iii. Borderline-band regression: last-page fill in [80%, 85%) must
+# NEVER recommend READY-2PAGE, whatever the years of experience.
+python3 "$GATE" kb-readiness "$T/kb_4y_borderline.json" 2>/dev/null | grep -q '"page_target": "READY-1PAGE"' \
+  && ok "readiness: 4y borderline fill (80-85%) -> READY-1PAGE, never 2PAGE" || bad "readiness: 4y borderline"
+python3 "$GATE" kb-readiness "$T/kb_12y_borderline.json" 2>/dev/null | grep -q '"page_target": "READY-1PAGE"' \
+  && ok "readiness: 12y borderline fill (80-85%) -> READY-1PAGE, never 2PAGE" || bad "readiness: 12y borderline"
+python3 "$GATE" kb-readiness "$T/kb_12y_borderline.json" 2>/dev/null | python3 -c \
+  "import json,sys; d=json.load(sys.stdin); f=d['projected_last_page_fill_pct']; assert 80.0 <= f < 85.0, f; assert d['page_target'] != 'READY-2PAGE'" \
+  && ok "readiness: borderline fixture verified inside [80%, 85%)" || bad "readiness: borderline band check"
 python3 "$GATE" kb-readiness "$T/kb_4y_deep.json" 2>/dev/null | grep -q '"complete_story_cards": 8' \
   && ok "readiness: counts complete story cards" || bad "readiness: card count"
 python3 "$GATE" kb-readiness "$T/kb_big.json" 2>/dev/null | grep -q "number_density_pct" \

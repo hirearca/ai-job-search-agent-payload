@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.0.0"
+version: "1.1.0"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 ---
 
@@ -35,6 +35,21 @@ python3 scripts/job-capture.py --from-daily 2026-09-30 --no-wake
 ```
 
 Score from the captures, never from the search card excerpt. A posting that cannot be fetched is not a drop: it lands on the unread list as work owing, because nothing has been decided about it.
+
+## Step 2b: Verify (posting legitimacy)
+
+Before any reading or scoring effort, confirm each captured posting is real and current. Never tailor for a dead or reposted listing.
+
+**Expired check** — re-fetch the canonical posting URL (the employer's own posting or ATS link; if capture only has an aggregator link, resolve it first):
+- The URL 404s, is removed, redirects to a generic careers page, or the live page says the role is filled, closed, or no longer accepting applications -> mark the lead `expired` in the sweep report with the reason, and stop. It is never scored and never appears on the ranked list.
+- Mechanical help: `python3 scripts/job-capture.py --check-expired postings/<slug>.md` scans the captured text for the employer's own expired language and prints the sentence it found, or `clean`. A `clean` result does not clear the URL re-fetch; a text scan cannot see removals.
+
+**Repost check** — same employer + same title with a new requisition ID within 30 days:
+- Search `sweeps/lead-ledger.json` for a prior lead with the same employer and normalized title from the last 30 days.
+- If found -> flag `suspected repost`, record it against the lead with a link to the prior lead, and do not score it blind. Surface it to the buyer once, in plain words: "this looks like a repost of <company> <title> from <date>; you ruled <decision> then." If the buyer already declined the prior lead, carry the decline forward unless they say otherwise.
+- A genuine repost after 30 days, or one the buyer wants to reconsider, is scored as a fresh lead.
+
+Verification failures are recorded with their reason in the sweep report. Nothing is silently discarded.
 
 ## Step 3: Read (the JD reading pass)
 

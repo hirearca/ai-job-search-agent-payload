@@ -24,7 +24,7 @@ Return ONLY this JSON object:
 {
   "score": <integer 0-100, overall fit>,
   "verdict": <"apply" | "close_match" | "stretch" | "known_wall" | "do_not_pursue">,
-  "terms": [ {"requirement_id": "...", "evidence_status": "...", "proof_ids": ["..."], "centre_of_gravity": true|false}, ... ]
+  "terms": [ {"requirement_id": "...", "evidence_status": "...", "proof_ids": ["..."], "centre_of_gravity": true|false, "provenance": "..."}, ... ]
 }
 
 Hard rules (violations are rejected mechanically):
@@ -33,6 +33,8 @@ Hard rules (violations are rejected mechanically):
 - direct/adjacent entries MUST cite at least one proof alias from the pool; "none" entries MUST have "proof_ids": [].
 - every cited proof alias must be copied EXACTLY from the pool above (E1 style); never invent, merge, or alter an alias.
 - centre_of_gravity must be true on 2 to 4 terms (or fewer when the role has fewer requirements): the requirements that matter most to this specific role.
+- provenance is exactly one of "JD-wording", "structure", "estimate": where this requirement's weight comes from. JD-wording: the posting's own words mark it central ("must have", listed first, repeated). structure: the posting's structure marks it central (core responsibilities, not "preferred" or "nice to have"). estimate: your own inference about what matters (title norms, industry patterns).
+- estimates never drive a top-band score: if every centre_of_gravity term with evidence_status "direct" or "adjacent" has provenance "estimate", the score is capped at 84 and the verdict cannot be "apply". Say what the posting itself says instead of guessing, or score the role lower.
 
 ## Verdict (set mechanically from the score, never judged separately)
 

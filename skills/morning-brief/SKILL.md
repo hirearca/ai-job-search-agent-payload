@@ -1,6 +1,6 @@
 ---
 name: morning-brief
-version: "1.2.0"
+version: "1.3.0"
 description: "The daily morning brief. Delivers the ranked role list as swipeable role cards, collects the buyer's apply/decline decisions, escalates backlogs, and moves approved roles into the application queue."
 ---
 
@@ -61,6 +61,17 @@ Write every decline to `job-search-kit/declines.json`, one entry per decline:
 - `date`: the day of the decline.
 
 The file is buyer data: updates never touch it. The sourcing scan reads it back so repeated patterns (same employer, same title shape, same reason) stop resurfacing.
+
+## Who to write to (for approved roles)
+
+For every role the buyer approved (Up Next), identify the most plausible hiring contact: the recruiter named on the posting, the hiring manager, or the founder at a small company. Use the posting plus one web search. Record in the role's record: name, title, why this person (one line), and profile URL.
+
+Then add a "Who to write to" block to the role's hub entry:
+
+- {name}, {title} at {company}: {why this person, one line}.
+- The outreach draft below it, ready for their yes, using the "Hiring-contact outreach draft" template in `references/buyer-messages.md`.
+
+One contact per role, not a list. If no plausible contact turns up, say so once and move on; never invent a name. The draft is never sent without their explicit yes.
 
 ## Close the gap
 

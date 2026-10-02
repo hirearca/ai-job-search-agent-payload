@@ -86,3 +86,9 @@ from {date}. Want to clear them now, or hand the decisions to me?
 Here's the draft to {name} at {company}. Say the word and I send it.
 
 {the draft itself}
+
+## Hiring-contact outreach draft (for buyer approval)
+
+Here's a note to {name}, {title} at {company}. Say the word and I'll help you send it.
+
+{the draft itself: 3 short lines. Line 1 names the specific hook, what about this role and this team caught your eye. Line 2 gives one concrete proof from your profile that matches what they need. Line 3 makes the ask, a 15-minute chat. Plain words, no flattery, no desperation.}

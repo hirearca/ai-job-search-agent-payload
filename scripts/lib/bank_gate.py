@@ -131,13 +131,13 @@ DENSITY_LAST_PAGE_MIN = 0.65
 # many characters the bank can honestly fill (renderable base-line text,
 # plus drafting expansion from complete story cards, plus page overhead)
 # and recommends the page count whose LAST page projects to at least
-# RECOMMEND_FILL_TARGET of capacity. Years of experience set the prior
-# (5+ years defaults to two pages, under 5 to one); when the projection
-# lands in the borderline band just under the target, the prior breaks
-# the tie. The bank's projected fill always casts the final vote: a deep
-# young bank earns two pages, a thin veteran bank gets one strong page.
+# RECOMMEND_FILL_TARGET of capacity. Years of experience are reported as
+# an informational prior only (5+ years points at two pages, under 5 at
+# one); the bank's projected fill casts the final vote. A deep young bank
+# earns two pages, a thin veteran bank gets one strong page, and below
+# 85% projected fill on the last page two pages are never recommended,
+# whatever the years of experience.
 RECOMMEND_FILL_TARGET = 0.85
-RECOMMEND_FILL_BORDERLINE = 0.80
 RECOMMEND_YEARS_PRIOR = 5
 # A complete story card (context + mechanism + outcome facets) drafts to
 # roughly one and a half full bullets beyond its base-line text: this is
@@ -250,6 +250,10 @@ def _band_for_score(score: int) -> str:
         return "stretch"
     return "do_not_pursue"
 STATUSES = {"direct", "adjacent", "none"}
+# Weight provenance labels for judgment terms (see the judgment prompt).
+# Validated when present; judgments written before the field existed stay
+# valid without it.
+PROVENANCES = {"JD-wording", "structure", "estimate"}
 
 
 class GateFailure(Exception):
@@ -566,6 +570,9 @@ def validate_bank(role: dict, bank: dict) -> None:
         rid = term["requirement_id"]
         if term.get("evidence_status") not in STATUSES:
             raise GateFailure(f"bank: invalid evidence_status for {rid}")
+        if term.get("provenance") is not None \
+                and term["provenance"] not in PROVENANCES:
+            raise GateFailure(f"bank: invalid provenance for {rid}")
         if any(p not in proofs for p in term.get("proof_ids", [])):
             raise GateFailure(f"bank: unknown proof_id for {rid}")
         if term["evidence_status"] in {"direct", "adjacent"} and not term.get("proof_ids"):
@@ -1459,22 +1466,18 @@ def _readiness_signals(kb: dict, families: list[dict]) -> dict:
     # can carry its share of a page, not whether history is fully expanded.
     expanded = {e: c for e, c in bullets_by_role.items() if c > 0}
     min_bullets = min(expanded.values()) if expanded else 0
-    # Page target by projected fill, not volume. Years of experience set
-    # the prior (5+ years defaults to two pages, under 5 to one); the
-    # bank's projected fill casts the final vote. Two pages are
-    # recommended only when the last page projects to at least 85% of
-    # capacity, so the recommender never produces the wispy second page
-    # the 65% density floor would still pass. In the borderline band just
-    # under the target, the years prior breaks the tie.
+    # Page target by projected fill, not volume. Years of experience are
+    # reported as an informational prior only (5+ years points at two
+    # pages, under 5 at one); the bank's projected fill casts the final
+    # vote. Two pages are recommended only when the last page projects to
+    # at least 85% of capacity, so the recommender never produces the
+    # wispy second page the 65% density floor would still pass.
     complete_cards = _complete_story_cards(proofs)
     projected = _projected_chars(kb, complete_cards)
     last_page_fill = projected - PAGE_CAPACITY_CHARS
     total_years = sum(_entity_years(e) for e in work.values())
     prior_two = total_years >= RECOMMEND_YEARS_PRIOR
     if last_page_fill >= RECOMMEND_FILL_TARGET * PAGE_CAPACITY_CHARS:
-        target = "READY-2PAGE"
-    elif (last_page_fill >= RECOMMEND_FILL_BORDERLINE * PAGE_CAPACITY_CHARS
-            and prior_two):
         target = "READY-2PAGE"
     elif projected >= RECOMMEND_FILL_TARGET * PAGE_CAPACITY_CHARS:
         target = "READY-1PAGE"
@@ -1518,11 +1521,11 @@ def cmd_kb_readiness(kb_path: str, families_path: str | None = None) -> int:
 
     Advisory signals (reported, never blocking): page target
     (READY-2PAGE / READY-1PAGE / LIGHT), chosen by projected fill: years of
-    experience set the prior (5+ years defaults to two pages, under 5 to
-    one), and the bank's projected fill casts the final vote — two pages
-    only when the last page projects to >=85% of template capacity
-    (years prior breaks ties just under that line); number density, quote
-    quality, skill-tag coverage against an optional families file
+    experience are reported as an informational prior only (5+ years points
+    at two pages, under 5 at one), and the bank's projected fill casts the
+    final vote — two pages only when the last page projects to >=85% of
+    template capacity, whatever the years; number density, quote quality,
+    skill-tag coverage against an optional families file
     ({"families": [{"name": ..., "tags": [...]}]}), and selected_impact_eligible
     (true when the buyer has 7+ years across work entities, or the page
     target is READY-2PAGE). LIGHT permits one-page tailoring; record the
