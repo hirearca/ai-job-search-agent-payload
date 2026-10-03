@@ -81,6 +81,7 @@ _TITLE_POLICY = _BUYER.get("title_policy")  # written by the strategy skill; Non
 OUTDIR = KIT / "sweeps"
 SEEN = OUTDIR / ".seen-jobs.json"          # legacy flat id list, migrated into LEDGER
 LEDGER = OUTDIR / "lead-ledger.json"
+CURSORS = OUTDIR / "pagination-cursors.json"  # LinkedIn page-cap resume offsets
 
 # Why this file replaced the flat seen-list, 2026-08-12.
 #
@@ -475,101 +476,153 @@ def _validate_source_days(days):
     return days
 
 
+def _cursor_key(kw, locn):
+    return f"{kw} // {locn}"
+
+
+def _load_cursors():
+    """Capped LinkedIn query offsets from the previous pass. Missing or
+    broken file means every query starts at the first page."""
+    try:
+        data = json.loads(CURSORS.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _persist_linkedin_cursors(cursors, states):
+    """Write back resume offsets: a query that hit the page cap keeps its
+    cursor at the offset where this pass stopped; a query that finished
+    without capping has its cursor cleared."""
+    for s in states:
+        key = _cursor_key(s["kw"], s["loc"])
+        if s.get("capped"):
+            if cursors.get(key, {}).get("offset") != s["offset"]:
+                cursors[key] = {"offset": s["offset"],
+                                "updated": datetime.now().strftime("%Y-%m-%d")}
+        elif key in cursors:
+            del cursors[key]
+    OUTDIR.mkdir(parents=True, exist_ok=True)
+    CURSORS.write_text(json.dumps(cursors, indent=1, sort_keys=True))
+
+
 def src_linkedin(days):
     """LinkedIn guest search, breadth-first across query/location pages."""
     days = _validate_source_days(days)
     seen_ids, out = set(), []
+    cursors = _load_cursors()
     run_counts = {"linkedin": 0}
     started = time.monotonic()
-    states = [{"kw": kw, "loc": locn, "offset": 0, "pages": 0, "ids": set(), "done": False}
-              for kw in KEYWORDS for locn in LOCATIONS]
-    f_tpr = f"r{days * 86400}"
-    while any(not s["done"] for s in states):
-        for state in states:
-            if state["done"]:
-                continue
-            if run_counts["linkedin"] >= SOURCE_MAX_CALLS["linkedin"] or (time.monotonic() - started) > SOURCE_WALL_SECONDS:
-                print("  linkedin: partial, request/time cap reached; remaining queries not checked", file=sys.stderr)
-                return out
-            kw, locn, start = state["kw"], state["loc"], state["offset"]
-            if state["pages"] >= SOURCE_MAX_PAGES:
-                print(f"  linkedin {kw!r}/{locn}: partial, page cap reached; remaining pages not checked", file=sys.stderr)
-                state["done"] = True
-                continue
-            q = urllib.parse.urlencode({"keywords": kw, "location": locn,
-                                        "f_TPR": f_tpr, "start": start})
-            url = ("https://www.linkedin.com/jobs-guest/jobs/api/"
-                   "seeMoreJobPostings/search?" + q)
+    states = []
+    for kw in KEYWORDS:
+        for locn in LOCATIONS:
+            offset = cursors.get(_cursor_key(kw, locn), {}).get("offset") or 0
             try:
-                page = _source_request("linkedin", url, run_counts)
-            except BudgetStateError as e:
-                print(f"  linkedin: partial, remaining queries not checked; budget exhausted ({e})", file=sys.stderr)
-                return out
-            except urllib.error.HTTPError as e:
-                if e.code >= 400:
-                    _source_cooldown("linkedin", e)
-                    print(f"  linkedin: failed HTTP {e.code}; remaining queries not checked", file=sys.stderr)
-                    return out
-                print(f"  linkedin {kw!r}/{locn} start={start}: HTTP {e.code}", file=sys.stderr)
-                return out
-            except Exception as e:
-                print(f"  linkedin {kw!r}/{locn} start={start}: failed {type(e).__name__}", file=sys.stderr)
-                return out
-            cards = CARD.findall(page)
-            if not cards:
-                challenge = re.search(r"captcha|challenge|verify you are human|access denied", page, re.I)
-                if challenge:
-                    _source_cooldown("linkedin")
-                    print(f"  linkedin {kw!r}/{locn}: failed challenge page; remaining queries not checked", file=sys.stderr)
-                    return out
-                state["done"] = True
-                continue
-            state["pages"] += 1
-            page_ids = set()
-            for c in cards:
-                m = re.search(r'data-entity-urn="urn:li:jobPosting:(\d+)"', c)
-                if not m or m.group(1) in state["ids"]:
+                offset = int(offset)
+            except (TypeError, ValueError):
+                offset = 0
+            if offset < 0:
+                offset = 0
+            states.append({"kw": kw, "loc": locn, "offset": offset, "pages": 0,
+                           "ids": set(), "done": False, "capped": False,
+                           "resumed": offset > 0})
+    f_tpr = f"r{days * 86400}"
+    try:
+        while any(not s["done"] for s in states):
+            for state in states:
+                if state["done"]:
                     continue
-                jid = m.group(1)
-                state["ids"].add(jid); page_ids.add(jid)
-                def grab(pat):
-                    mm = re.search(pat, c, re.S)
-                    return html.unescape(mm.group(1)).strip() if mm else ""
-                title = grab(r'base-search-card__title">\s*(.*?)\s*</h3>')
-                _, comp = _linkedin_anchor(c, "base-search-card__subtitle")
-                if not comp:
-                    subtitle = re.search(
-                        r'<h4\b[^>]*class=[\'"][^\'"]*\bbase-search-card__subtitle\b[^\'"]*[\'"][^>]*>(.*?)</h4\s*>',
-                        c, re.S | re.I,
-                    )
-                    if subtitle:
-                        comp = re.sub(r"\s+", " ", html.unescape(
-                            re.sub(r"<[^>]+>", " ", subtitle.group(1))
-                        )).strip()
-                loc = grab(r'job-search-card__location">\s*(.*?)\s*</span>')
-                posted = grab(r'<time[^>]*datetime="([^"]+)"')
-                link, _ = _linkedin_anchor(c, "base-card__full-link")
-                link = link or f"https://www.linkedin.com/jobs/view/{jid}"
-                if not title or jid in seen_ids:
+                if state.pop("resumed", False):
+                    print(f"  linkedin {state['kw']!r}/{state['loc']}: "
+                          f"resuming from saved cursor at offset {state['offset']}",
+                          file=sys.stderr)
+                if run_counts["linkedin"] >= SOURCE_MAX_CALLS["linkedin"] or (time.monotonic() - started) > SOURCE_WALL_SECONDS:
+                    print("  linkedin: partial, request/time cap reached; remaining queries not checked", file=sys.stderr)
+                    return out
+                kw, locn, start = state["kw"], state["loc"], state["offset"]
+                if state["pages"] >= SOURCE_MAX_PAGES:
+                    print(f"  linkedin {kw!r}/{locn}: partial, page cap reached; remaining pages not checked", file=sys.stderr)
+                    state["done"] = True
+                    state["capped"] = True
                     continue
-                seen_ids.add(jid)
-                lead = dict(source="linkedin", id="li-" + jid, title=title,
-                            company=comp, location=loc, posted=posted,
-                            url=link, query=f"{kw} / {locn}")
-                # Canonical role, schema_version 1: every source normalizes
-                # into references/role-schema.json at the boundary. The lead's
-                # own fields stay exactly as they were; the role rides along.
-                lead["role"] = normalize_linkedin(lead)
-                out.append(lead)
-            if not page_ids:
-                state["done"] = True
-            elif len(cards) < 10:
-                state["done"] = True
-            else:
-                state["offset"] += len(cards)
-            print(f"  linkedin {kw!r}/{locn}: page {state['pages']}, "
-                  f"{len(page_ids)} new this page, {len(out)} total",
+                q = urllib.parse.urlencode({"keywords": kw, "location": locn,
+                                            "f_TPR": f_tpr, "start": start})
+                url = ("https://www.linkedin.com/jobs-guest/jobs/api/"
+                       "seeMoreJobPostings/search?" + q)
+                try:
+                    page = _source_request("linkedin", url, run_counts)
+                except BudgetStateError as e:
+                    print(f"  linkedin: partial, remaining queries not checked; budget exhausted ({e})", file=sys.stderr)
+                    return out
+                except urllib.error.HTTPError as e:
+                    if e.code >= 400:
+                        _source_cooldown("linkedin", e)
+                        print(f"  linkedin: failed HTTP {e.code}; remaining queries not checked", file=sys.stderr)
+                        return out
+                    print(f"  linkedin {kw!r}/{locn} start={start}: HTTP {e.code}", file=sys.stderr)
+                    return out
+                except Exception as e:
+                    print(f"  linkedin {kw!r}/{locn} start={start}: failed {type(e).__name__}", file=sys.stderr)
+                    return out
+                cards = CARD.findall(page)
+                if not cards:
+                    challenge = re.search(r"captcha|challenge|verify you are human|access denied", page, re.I)
+                    if challenge:
+                        _source_cooldown("linkedin")
+                        print(f"  linkedin {kw!r}/{locn}: failed challenge page; remaining queries not checked", file=sys.stderr)
+                        return out
+                    state["done"] = True
+                    continue
+                state["pages"] += 1
+                page_ids = set()
+                for c in cards:
+                    m = re.search(r'data-entity-urn="urn:li:jobPosting:(\d+)"', c)
+                    if not m or m.group(1) in state["ids"]:
+                        continue
+                    jid = m.group(1)
+                    state["ids"].add(jid); page_ids.add(jid)
+                    def grab(pat):
+                        mm = re.search(pat, c, re.S)
+                        return html.unescape(mm.group(1)).strip() if mm else ""
+                    title = grab(r'base-search-card__title">\s*(.*?)\s*</h3>')
+                    _, comp = _linkedin_anchor(c, "base-search-card__subtitle")
+                    if not comp:
+                        subtitle = re.search(
+                            r'<h4\b[^>]*class=[\'"][^\'"]*\bbase-search-card__subtitle\b[^\'"]*[\'"][^>]*>(.*?)</h4\s*>',
+                            c, re.S | re.I,
+                        )
+                        if subtitle:
+                            comp = re.sub(r"\s+", " ", html.unescape(
+                                re.sub(r"<[^>]+>", " ", subtitle.group(1))
+                            )).strip()
+                    loc = grab(r'job-search-card__location">\s*(.*?)\s*</span>')
+                    posted = grab(r'<time[^>]*datetime="([^"]+)"')
+                    link, _ = _linkedin_anchor(c, "base-card__full-link")
+                    link = link or f"https://www.linkedin.com/jobs/view/{jid}"
+                    if not title or jid in seen_ids:
+                        continue
+                    seen_ids.add(jid)
+                    lead = dict(source="linkedin", id="li-" + jid, title=title,
+                                company=comp, location=loc, posted=posted,
+                                url=link, query=f"{kw} / {locn}")
+                    # Canonical role, schema_version 1: every source normalizes
+                    # into references/role-schema.json at the boundary. The lead's
+                    # own fields stay exactly as they were; the role rides along.
+                    lead["role"] = normalize_linkedin(lead)
+                    out.append(lead)
+                if not page_ids:
+                    state["done"] = True
+                elif len(cards) < 10:
+                    state["done"] = True
+                else:
+                    state["offset"] += len(cards)
+                print(f"  linkedin {kw!r}/{locn}: page {state['pages']}, "
+                      f"{len(page_ids)} new this page, {len(out)} total",
                   file=sys.stderr, flush=True)
+    finally:
+        # Cursors persist on every exit path, including request/time caps
+        # and HTTP failures, so the next pass resumes where this one stopped.
+        _persist_linkedin_cursors(cursors, states)
     return out
 
 
