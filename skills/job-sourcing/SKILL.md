@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.3.0"
+version: "1.3.1"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 ---
 
@@ -98,6 +98,8 @@ The sweep keeps a lead ledger at `sweeps/lead-ledger.json`. Suppression is by re
 
 - `python3 scripts/job-sweep.py --undecided` lists every lead still awaiting a decision.
 - Record the buyer's rulings as they happen: `python3 scripts/job-sweep.py --decide <job-id> --as declined --why "wrong level"`. States: `surfaced`, `captured`, `declined`, `in-crm`, `applied`, `expired`.
+
+**Authority:** the ranked lists are the decision record; the ledger tracks exposure only. When a sweep row resurfaces a role already decided in any `ranked-list-<stamp>.json` (verdict apply, close_match, stretch, known_wall, or do_not_pursue, or a drop), the ledger keeps its most recent state: never reset it to `surfaced`. A stretch verdict is a decision, not an undecided lead.
 
 A role is a duplicate only when one of these matches, in this precedence:
 
