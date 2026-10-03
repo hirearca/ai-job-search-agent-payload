@@ -2533,6 +2533,16 @@ grep -qi "shareable link" "$KIT/references/hub-design.md" \
   && ok "hub: attachresume forbids the shareable-link route" \
   || bad "hub: attachresume shareable-link rule missing"
 
+# 38. attachresume names the base64 truncation rule and the chunked-upload path
+# (dogfood 2026-10-03: real 9.6KB resumes were truncated in transit between
+# 1.3KB and about 5.2KB; hub gained attachresumechunk, pack now names it).
+grep -qi "truncated in transit" "$KIT/references/hub-design.md" \
+  && grep -qi "never assume a large base64 argument survives the call" "$KIT/references/hub-design.md" \
+  && grep -qi "chunked upload action" "$KIT/references/hub-design.md" \
+  && grep -qi "never assume a large base64 argument survives the call" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "hub: attachresume names the base64 truncation rule and chunked-upload path" \
+  || bad "hub: attachresume truncation/chunked rule missing"
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
