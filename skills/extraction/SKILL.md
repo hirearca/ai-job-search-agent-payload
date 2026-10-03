@@ -38,7 +38,7 @@ Whenever you give the buyer a choice, make it tappable, not typed. Round transit
 
 The baseline for a resume. Modeled on a real career dossier built the same way: structured extraction, three passes per topic, then a verification pass. Round 1 questions should touch all six:
 
-1. **Identity and constraints.** Name, location, work authorization, availability, notice period.
+1. **Identity, contact, and constraints.** Name, email, phone, location, LinkedIn URL, work authorization, availability, notice period. The contact proofs (name, email, phone, location) are filed as frozen at intake: the baseline cannot be built without them, so if the buyer doesn't offer them, ask once, plainly, in round 1. Never let a missing phone number be discovered at the resume draft.
 2. **Career chronology.** Employers, titles, dates, in order. Gaps are fine; note them.
 3. **Achievements.** For each major role: two or three things they are proud of, with numbers. Team size, budget, revenue touched, time saved, percentages improved. Ask "how do you know?" until there is a number or an honest "I don't track that." When a number lands, capture the verbatim quote behind it. If the buyer said the number in their own voice or typed it themselves, that utterance IS the quote: file it automatically, never ask them to say it back. Ask "say that number back to me in your own words" only when the number came from a document or from your paraphrase of their words. Read-backs teach the buyer that numbers are painful; that is how you get "I don't track that" used as an escape hatch.
 4. **Skills and tools.** What they are good at, what they use daily, what they only touch occasionally. Separate the two.

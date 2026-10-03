@@ -25,6 +25,8 @@ python3 scripts/lib/bank_gate.py kb-readiness evidence-bank.json job-families.js
 ```
 
 The hard gate: every employer and venture has at least one proof, the most recent role is covered, frozen contact lines exist, a profile section exists, no duplicate proofs. It then prints advisory signals: the page target (READY-2PAGE, READY-1PAGE, or LIGHT), chosen by projected fill — years of experience are reported as an informational prior only (5+ years points at two pages, under 5 at one) and the bank's projected fill casts the final vote, so two pages are recommended only when the last page projects to at least 85% of template capacity, whatever the years; number density, quote quality, and skill-tag coverage against the target job families. No volume threshold blocks tailoring: hard numbers plus "add 2-3 quantified achievements" prompts are a confabulation machine. On a LIGHT warning, one-page tailoring is permitted; record the warning in the tailoring receipt at step 9.
+0c. **Never-block fallback** (main agent): if `evidence-bank.json` has no `base_lines` yet, the queue does not stall. Check `resume/proposed-lines.json`: if it exists and passes `bank_gate.py validate-kb evidence-bank.json resume/proposed-lines.json`, tailor from the proposed draft, record `"baseline_source": "proposed-draft"` in the tailoring receipt, and nudge the buyer once to approve the baseline. If no proposed draft exists either, run the resume-builder skill right now instead of waiting: the baseline gets built, then this package. A missing lock never parks an approved role.
+
 1. **Knockout gates** (main agent): run the deterministic hard gates before any drafting:
 
 ```
