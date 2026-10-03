@@ -62,7 +62,8 @@
    "label": "Awaiting review"
   },
   "ready": {
-   "label": "Package staged"
+   "label": "Package staged",
+   "meaning": "Tailored resume uploaded to the role's card in the tracker; the buyer can open it from the card and submit."
   }
  },
  "build_transitions": {
@@ -88,7 +89,7 @@
   "default": false,
   "mutable": "the buyer flips it anytime by saying so; stored in config.json",
   "rule": "no role is ever touched without the buyer's approval of that role; the role approval is the resume approval; no submission ever happens without the submission trigger (auto-apply on, or the buyer's explicit 'submit it')",
-  "trigger": "auto-apply being on, or the buyer's explicit 'submit it' on the staged package"
+  "trigger": "auto-apply being on, or the buyer's explicit 'submit it'"
  },
  "buyer_fit_decisions": [
   "apply",
@@ -104,9 +105,9 @@
   "purchase"
  ],
  "conditional_external_actions": {
-  "apply": "allowed only after the buyer approved the staged tailored-resume package; every submission logged in approvals.log",
+  "apply": "allowed only after the buyer approved the role (the role approval is the resume approval); every submission logged in approvals.log",
   "send": "allowed only for buyer-approved application communications; every send logged in approvals.log",
-  "submit": "allowed only after the buyer approved the staged tailored-resume package; every submission logged in approvals.log",
+  "submit": "allowed only after the buyer approved the role (the role approval is the resume approval); every submission logged in approvals.log",
   "upload": "allowed only as part of a buyer-approved application (resume upload); every upload logged in approvals.log"
  },
  "operator_route": "new_to_applied",

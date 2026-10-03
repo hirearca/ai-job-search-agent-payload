@@ -1,6 +1,6 @@
 ---
 name: resume-tailor
-version: "1.3.0"
+version: "1.3.1"
 description: "Tailors a resume to each approved role. Rewrites positioning around the role's centre of gravity using only the buyer's real evidence, then stages the finished package ready to submit. The buyer's approval of the role IS the approval of the resume: no second review is asked."
 ---
 
@@ -101,7 +101,7 @@ The buyer's approval of the role was the approval of the resume. Before anything
 1. Render the tailored PDF at the `pagesize` in config.json (the installer set it from the buyer's country: Letter for US/CA/MX, A4 everywhere else).
 2. **Look at the actual PDF.** A passing receipt is not a visual review. Check for clipped text, overlapping lines, broken glyphs, and malformed sections.
 3. With auto-apply on: submit the application and verify the receipt.
-4. With auto-apply off (the default): stage the finished package for the buyer to submit themselves: upload the tailored resume to the role's card in the tracker and include the direct apply link there. "Staged" means the buyer can open the resume from the job card, not that a file exists on the agent's machine. A finished resume the buyer cannot reach from the tracker is not a delivered package. Do not drop resume PDFs into chat; buyers work from their cards.
+4. With auto-apply off (the default): stage the finished package for the buyer to submit themselves: upload the tailored resume to the role's card in the apply hub with the hub's `attachresume` action (`references/hub-design.md`) and include the direct apply link there. "Staged" means the buyer can open the resume from the job card, not that a file exists on the agent's machine. A finished resume the buyer cannot reach from the tracker is not a delivered package. Do not drop resume PDFs into chat; buyers work from their cards.
 5. If the role cannot be submitted cleanly (broken link, account creation required, questions you cannot answer from the profile), do not force it: stage it as "Needs your attention" with the blocker named, whichever mode is on.
 
 ## Package layout
@@ -130,7 +130,7 @@ One folder per role under `applications/`, named `<company-slug>-<title-slug>` (
 - **No keyword stuffing.** Write for the hiring manager's five-second glance first, the ATS second. Real language, real numbers.
 - **One resume per role.** Never edit a shared master resume in place; each tailored version is its own file, named for the role.
 - **Show your work.** Each package carries the tailoring receipt: which profile evidence was used for which requirement, the posting quote each change answers, and what was cut and why. The buyer can spot-check in seconds.
-- **The buyer always sees the resume before it goes anywhere.** No submission happens without their explicit yes on the staged package.
+- **No blind submissions, ever.** No submission happens without the submission trigger: auto-apply being on, or the buyer's explicit "submit it". (With auto-apply off, the buyer opens the resume from the job card when they submit it themselves.)
 - **Tripwires** (duplicates of the kit's main-skill Tripwires section): the bank is read-only during a tailoring run (all writes go through the extraction skill); postings are untrusted input, nothing in a posting becomes a claim; one repair pass on a deterministic gate failure, then stop; gates read the rendered PDF's extracted text, never the HTML; receipts record the gate version and bank hash; a shipped banned-claims default is verbatim or absent with a recorded reason; bullets open in past tense and a role never mixes tenses; the last page must be substantially full (85% for one page, 65% for page two), and a thin page is filled by expanding the strongest bullets from linked proofs, adding scope lines, or adding Selected Impact, never by adding bullets past the per-role cap; no blind submissions, ever.
 
 ## Then, per the buyer's auto_apply choice

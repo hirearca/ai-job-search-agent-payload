@@ -123,7 +123,7 @@ Unreviewed roles carry over to the next day. If the backlog grows, escalate:
 2. Day 4 unreviewed: a firmer nudge with the count and the oldest waiting role named.
 3. Day 7 unreviewed: ask directly whether they want to hand over the decisions: offer **"make the decision for me"** (the agent approves everything above the suggested line) or **"give me more time"** (the backlog keeps carrying). Their choice, recorded. Use the "Backlog re-engagement nudge" template in `references/buyer-messages.md` for the wording.
 
-Never auto-approve roles the buyer has not decided on. The "make the decision for me" option is the only path to agent-led approvals, and only when they explicitly pick it. Delegated role approval still requires the buyer's yes on each staged resume package before any submission: the second yes is never delegated.
+Never auto-approve roles the buyer has not decided on. The "make the decision for me" option is the only path to agent-led approvals, and only when they explicitly pick it. Delegated role approval covers the resume too: one gate means the role yes is the resume yes. Submission still always needs its own trigger (auto-apply on, or the buyer's explicit "submit it"); a submission yes is never delegated.
 
 ## State changes
 

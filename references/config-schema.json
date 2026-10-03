@@ -4,7 +4,7 @@
   "fields": {
     "auto_apply": {
       "default": false,
-      "note": "Default off. Approval of a role authorizes tailoring only; submission needs the buyer's yes on the staged resume package",
+      "note": "Default off. Approval of a role authorizes tailoring only; submission needs auto-apply on or the buyer's explicit 'submit it'",
       "required": true,
       "type": "boolean"
     },

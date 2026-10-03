@@ -6,7 +6,7 @@ description: "Submits approved application packages to employers. Owns the answe
 
 # Application Submit
 
-Runs only when the buyer has auto-apply ON and has approved the staged package for a role. Takes the finished package from resume-tailor and turns it into a real submission, or stops cleanly at the first thing it cannot do honestly.
+Runs only when the buyer has auto-apply ON and has approved the role (the role approval is the resume approval: no second package approval is asked). Takes the finished package from resume-tailor and turns it into a real submission, or stops cleanly at the first thing it cannot do honestly.
 
 ## The answer bank
 
@@ -61,7 +61,7 @@ Rules for the bank, always:
 One role at a time. Never parallel submissions.
 
 1. Open the direct employer application link from the package (never the aggregator redirect). If the link is dead, stage the role as "Needs your attention" with the blocker named and stop.
-2. Fill personal info from config.json and the answer bank. Upload the staged `tailored-resume.pdf`.
+2. Fill personal info from config.json and the answer bank. Download the tailored resume from the role's card in the tracker and upload it to the application.
 3. Answer the standard questions from the bank. Voluntary disclosures get the banked decline answers.
 4. If the form requires an account before it accepts the application, create one: use the buyer's job-search email from config.json, and get the password from the secrets file (`python3 scripts/lib/kit_secrets.py get-or-create <kit-dir> <employer-domain>` reuses the stored password for that employer or generates and stores a new one). The typed password goes straight into the form, never into chat or logs. Tell the buyer afterward: which employer, which email, and that the password is stored in their kit's secrets file and retrievable on request. Accounts are only ever created inside an approved submission, never unprompted. If signup hits a CAPTCHA, email-verification loop, or anything beyond email plus password, stop and stage the role as "Needs your attention" with the blocker named.
 4. Write a short cover note only if the form requires one; otherwise skip it. Never invent a cover letter.
@@ -86,7 +86,7 @@ A submission counts when there is proof: a confirmation page, a confirmation num
 
 ## What this skill never does
 
-- Never submits without the buyer's explicit yes on the staged package they just saw.
+- Never submits without the submission trigger: auto-apply being on, or the buyer's explicit "submit it".
 - Never answers a legal or eligibility question from inference. Work authorization, sponsorship, criminal history, and anything like them come from the bank or the buyer, in the moment.
 - Never creates accounts, never pays, never publishes. Blocked actions stay blocked.
 - Never submits the same role twice. Check `approvals.log` before every submission.

@@ -11,7 +11,7 @@ then I'll submit it and confirm the receipt.
 
 ## Tailored resume ready to submit
 
-{title} at {company}: your tailored resume is done and ready to go. Here's
+{title} at {company}: your tailored resume is ready on the job card. Here's
 what changed and the evidence behind each change: {change_summary}.
 
 Say "submit it" and I'll file the application.
@@ -28,14 +28,14 @@ say otherwise).
 
 Most are prefilled from what you've already told me; just confirm or correct.
 
-Your tailored resume for {title} at {company} is ready. {n} lines changed,
+Your tailored resume for {title} at {company} is ready on the job card. {n} lines changed,
 each one tracing to your evidence. Say "submit it" and I apply, or tell
 me what to change.
 
 ## Role approved, auto-apply off
 
-Done. Your tailored resume for {title} at {company} is staged and waiting.
-Say the word and I submit, or take the package and submit it yourself.
+Done. Your tailored resume for {title} at {company} is ready on the job
+card. Say the word and I submit, or open the card and submit it yourself.
 
 ## Role declined
 
