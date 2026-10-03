@@ -121,10 +121,18 @@ WORD_GROWTH_POSITIVE_LIMIT = 60
 # 3,764 across calibration renders). 3625 is the conservative reference: a
 # real resume's page 1 always carries the masthead, so the
 # masthead-inclusive figure is the honest one, rounded down so the gate
-# fails thin pages rather than passing them. Pure body pages hold about
-# 4,480 chars. scripts/test-kit.sh re-measures on every run and fails on
-# drift.
+# fails thin pages rather than passing them. Pure body pages (no masthead)
+# are measured separately as PAGE_BODY_CAPACITY_CHARS below.
+# scripts/test-kit.sh re-measures on every run and fails on drift.
 PAGE_CAPACITY_CHARS = 3625
+# Body-page capacity, measured the same way but on a pure body page (no
+# masthead): realistic resume structure rendered across three pages, middle
+# page read. Page 2+ of a two-pager has no masthead, so the density floor
+# for the last page must be measured against this, not PAGE_CAPACITY_CHARS.
+# Using the masthead-inclusive figure for page 2 sets the bar ~10% too low
+# and passes visibly thin last pages. scripts/test-kit.sh re-measures on
+# every run and fails on drift.
+PAGE_BODY_CAPACITY_CHARS = 4000
 # A one-page resume must fill at least this share of a full page; on a
 # two-pager, page 2 must reach this share. Below that the resume looks
 # thin next to real ones and the gate fails loudly.
@@ -490,11 +498,13 @@ def cmd_check_density(pdf_path: str, override: str | None = None) -> int:
     Runs on the rendered PDF's EXTRACTED text (never the HTML source),
     because only the PDF shows what the hiring manager actually sees.
     A one-page resume must fill DENSITY_ONE_PAGE_MIN of PAGE_CAPACITY_CHARS;
-    on a two-pager, page 2 must reach DENSITY_LAST_PAGE_MIN. Capacity was
-    measured empirically from the template itself; scripts/test-kit.sh
-    re-measures on every run and fails on drift. Exit 1 on a thin last
-    page, 0 when full. A per-buyer override is allowed only with a recorded
-    reason (--override "..."), printed in the receipt trail.
+    on a two-pager, page 2 must reach DENSITY_LAST_PAGE_MIN of
+    PAGE_BODY_CAPACITY_CHARS (page 2 has no masthead, so it is measured
+    against body-page capacity, not the masthead-inclusive page-1 figure).
+    Capacity was measured empirically from the template itself;
+    scripts/test-kit.sh re-measures on every run and fails on drift. Exit 1
+    on a thin last page, 0 when full. A per-buyer override is allowed only
+    with a recorded reason (--override "..."), printed in the receipt trail.
     """
     try:
         from pypdf import PdfReader
@@ -522,12 +532,12 @@ def cmd_check_density(pdf_path: str, override: str | None = None) -> int:
                 "evidence-backed achievements, or the resume looks thin next "
                 "to real ones.")
     else:
-        need = int(PAGE_CAPACITY_CHARS * DENSITY_LAST_PAGE_MIN)
+        need = int(PAGE_BODY_CAPACITY_CHARS * DENSITY_LAST_PAGE_MIN)
         if counts[1] < need:
             short = need - counts[1]
             shortfall = (
-                f"page 2 holds {counts[1]} characters but a full page holds "
-                f"about {PAGE_CAPACITY_CHARS}; add about {short} more "
+                f"page 2 holds {counts[1]} characters but a full body page holds "
+                f"about {PAGE_BODY_CAPACITY_CHARS}; add about {short} more "
                 f"characters (roughly {short // 110 + 1} bullets) of "
                 "evidence-backed achievements to the page-2 roles, or cut "
                 "the resume to one strong page.")

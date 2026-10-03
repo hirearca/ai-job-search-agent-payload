@@ -1599,6 +1599,49 @@ drift = abs(p1 - g.PAGE_CAPACITY_CHARS) / g.PAGE_CAPACITY_CHARS
 print(f"CALIBRATION-OK (page1={p1}, constant={g.PAGE_CAPACITY_CHARS})" if drift < 0.10
       else f"DRIFT: page1={p1} vs {g.PAGE_CAPACITY_CHARS}")
 PYEOF
+# Body-page capacity calibration: re-measure a pure body page (no masthead)
+# from realistic resume structure (rebalancer disabled) and fail on drift
+# from PAGE_BODY_CAPACITY_CHARS. The page-2 density floor is measured
+# against this, not the masthead-inclusive page-1 figure.
+python3 - "$T" "$GATE" <<'PYEOF' 2>/dev/null | grep -q BODY-CALIBRATION-OK \
+  && ok "density: body capacity calibration holds" || bad "density: body capacity drift"
+import random, subprocess, sys, importlib.util
+t = sys.argv[1]
+spec = importlib.util.spec_from_file_location("bank_gate", sys.argv[2])
+g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
+random.seed(11)
+SAMPLES = [
+    "Led the annual budget for Canadian operations: $42M across 6 departments with monthly re-forecasts.",
+    "Improved forecast accuracy for the freight division from 82% to 94% with driver-based models.",
+    "Consolidated about 12 regional spreadsheets into one connected forecast model in Anaplan.",
+    "Repriced 2 warehouse contracts with the VP Operations, adding $1.8M in annual savings.",
+    "Built the quarterly business review pack the CFO takes to the board meeting.",
+    "Cut the month-end close from 9 days to 5 by rebuilding the close checklist and task ownership.",
+]
+parts = ['<h1>Daniel Okafor</h1>', '<p class="target">Finance Manager</p>',
+         '<p class="contact">daniel.okafor@example.com \\u00b7 416-555-0134 \\u00b7 Toronto, ON</p>',
+         '<h2>Profile</h2>', '<p>Finance Manager with ten years of progressive FP&A experience, 2016 to 2026.</p>',
+         '<h2>Professional Experience</h2>']
+for bi in range(8):
+    parts.append(f'<h3>Employer{bi} <span class="meta">Toronto - 2020 to 2024</span></h3>')
+    parts.append('<p class="role">Finance Manager | 2020 to 2024</p>')
+    parts.append('<ul>')
+    for j in range(10):
+        parts.append(f'<li>{random.choice(SAMPLES)}</li>')
+    parts.append('</ul>')
+parts += ['<h2>Education</h2>', '<p>Bachelor of Commerce, Finance, 2012 to 2016</p>']
+open(f"{t}/bodycalib.html", "w").write("\n".join(parts))
+r = subprocess.run([sys.executable, f"{t}/render_norebal.py", f"{t}/bodycalib.html", f"{t}/bodycalib.pdf"],
+                   capture_output=True, text=True)
+assert r.returncode == 0, r.stderr[-200:]
+from pypdf import PdfReader
+pages = PdfReader(f"{t}/bodycalib.pdf").pages
+assert len(pages) >= 3, f"expected 3+ pages, got {len(pages)}"
+body = len((pages[1].extract_text() or ""))
+drift = abs(body - g.PAGE_BODY_CAPACITY_CHARS) / g.PAGE_BODY_CAPACITY_CHARS
+print(f"BODY-CALIBRATION-OK (body={body}, constant={g.PAGE_BODY_CAPACITY_CHARS})" if drift < 0.10
+      else f"DRIFT: body={body} vs {g.PAGE_BODY_CAPACITY_CHARS}")
+PYEOF
 # 33f. kb-readiness: structural hard gate, page-target recommender, families.
 python3 - "$T" "$KIT" <<'PYEOF' 2>/dev/null
 import json, sys
