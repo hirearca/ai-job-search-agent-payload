@@ -22,10 +22,17 @@ Builds the one baseline resume everything else tailors from. Runs once after str
 
 ## How a build runs
 
-1. Read `evidence-bank.json` (proofs, entities, wiki), `config.json` (name, email, phone, location, target titles, universe titles), and `templates/resume.md`.
-2. If the buyer has a current resume, read it as raw material only. It never goes on the page as-is: every line is rebuilt against the proofs. Any line you cannot bind to a proof gets flagged to the buyer ("your old resume says X, but I can't find the evidence; confirm it or drop it"). Never silently keep an unbound line.
-3. Fill the blocks in `references/resume-draft-prompt.md` and run it. It returns the full document as ordered sections plus `line_bindings`: every line with its `line_id` (L1, L2, ... in document order), exact text, `proof_ids`, and `frozen` flag.
-4. Write the bindings to `resume/proposed-lines.json` as `{"line_bindings": [...]}`. Proposed lines are NOT live yet: they stay out of `evidence-bank.json`'s `base_lines` until the buyer approves. Validate the proposal against the bank without writing anything:
+1. Verify the bank passes the build-mode readiness gate before drafting:
+
+```
+python3 scripts/lib/bank_gate.py kb-readiness --for-build evidence-bank.json job-families.json
+```
+
+Build mode checks proof coverage and duplicates only. The three base_lines-derived checks (most-recent-role order, frozen contact lines, profile section) are the build's own outputs and are skipped. Never run kb-readiness without --for-build before the baseline exists: tailor mode will always fail on a bank with no baseline, and that failure means the wrong mode, not a broken bank. If build mode fails, fix the bank (add the missing proofs, retire the duplicates) and re-run. Do not draft until it passes.
+2. Read `evidence-bank.json` (proofs, entities, wiki), `config.json` (name, email, phone, location, target titles, universe titles), and `templates/resume.md`.
+3. If the buyer has a current resume, read it as raw material only. It never goes on the page as-is: every line is rebuilt against the proofs. Any line you cannot bind to a proof gets flagged to the buyer ("your old resume says X, but I can't find the evidence; confirm it or drop it"). Never silently keep an unbound line.
+4. Fill the blocks in `references/resume-draft-prompt.md` and run it. It returns the full document as ordered sections plus `line_bindings`: every line with its `line_id` (L1, L2, ... in document order), exact text, `proof_ids`, and `frozen` flag.
+5. Write the bindings to `resume/proposed-lines.json` as `{"line_bindings": [...]}`. Proposed lines are NOT live yet: they stay out of `evidence-bank.json`'s `base_lines` until the buyer approves. Validate the proposal against the bank without writing anything:
 
 ```
 python3 scripts/lib/bank_gate.py validate-kb evidence-bank.json resume/proposed-lines.json
@@ -33,15 +40,15 @@ python3 scripts/lib/bank_gate.py validate-kb evidence-bank.json resume/proposed-
 
 Every proposed line must carry at least one proof_id, every proof_id must resolve, and every frozen line (employer names, titles, dates, degrees) must be copied verbatim from a cited proof. The gate rejects unbound lines, dangling proof references, duplicates, and reworded frozen lines; fix and re-validate until it passes.
 
-5. Render with the kit's one render path:
+6. Render with the kit's one render path:
 
 ```
 python3 scripts/lib/render_resume.py --pagesize=$(python3 -c "import json;print(json.load(open('job-search-kit/config.json')).get('pagesize','Letter'))") resume/base-resume.html resume/base-resume.pdf
 ```
 
 Write `resume/base-resume.html` first as semantic HTML following `templates/resume.md` (h1 name, h2 sections, h3 employers, ul bullets; no `<style>` blocks, the renderer owns styling). The script renders a clean Letter-size PDF and verifies it (valid PDF, 1-2 pages, extractable text); it exits non-zero on any failure. Never hand over a PDF the script did not verify.
-6. **Look at the actual PDF.** A passing render check is not a visual review. Open the exact PDF and confirm: no clipped text, no overlapping lines, no broken glyphs, no malformed sections, no page spilling past the margin. Extract the text and confirm every line appears in order. Only then show it to the buyer.
-7. Check the page count the script reports against the length rule (one page under ten years of experience, two pages maximum otherwise). If it spills over, cut the weakest-bound fair-game lines first, never the frozen ones, and re-render until it fits. If the last page is thin instead, fix it in this order: expand the strongest bullets from their linked story proofs, add role scope lines, add or strengthen Selected Impact, or cut the resume to one strong page. NEVER add bullets past the per-role cap to fill space: the current or most relevant role gets up to 6 bullets, earlier roles 1 to 3 each. Then show the buyer the resume and ask for approval. Call out what is frozen, and what changed versus their old resume if they had one. On approval only: move the proposed lines into `evidence-bank.json` as `base_lines`, record the SHA-256 of the approved HTML and PDF as the locked baseline, re-run `validate-kb` on the bank alone, and log the build in `approvals.log`. This is the `drafted -> rendered -> review_pending` leg of the pipeline contract.
+7. **Look at the actual PDF.** A passing render check is not a visual review. Open the exact PDF and confirm: no clipped text, no overlapping lines, no broken glyphs, no malformed sections, no page spilling past the margin. Extract the text and confirm every line appears in order. Only then show it to the buyer.
+8. Check the page count the script reports against the length rule (one page under ten years of experience, two pages maximum otherwise). If it spills over, cut the weakest-bound fair-game lines first, never the frozen ones, and re-render until it fits. If the last page is thin instead, fix it in this order: expand the strongest bullets from their linked story proofs, add role scope lines, add or strengthen Selected Impact, or cut the resume to one strong page. NEVER add bullets past the per-role cap to fill space: the current or most relevant role gets up to 6 bullets, earlier roles 1 to 3 each. Then show the buyer the resume and ask for approval. Call out what is frozen, and what changed versus their old resume if they had one. On approval only: move the proposed lines into `evidence-bank.json` as `base_lines`, record the SHA-256 of the approved HTML and PDF as the locked baseline, re-run `validate-kb` on the bank alone, and log the build in `approvals.log`. This is the `drafted -> rendered -> review_pending` leg of the pipeline contract.
 
 ## Rebuilds
 
