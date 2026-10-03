@@ -33,7 +33,7 @@ The hard gate: every employer and venture has at least one proof, the most recen
 python3 scripts/lib/bank_gate.py knockout role.json bank.json
 ```
 
-Years-with-tool requirements, required credentials, and work authorization or location walls are checked mechanically against the buyer's profile. A knocked-out role does not get a tailored resume; tell the buyer plainly which wall it hit.
+Years-with-tool requirements, required credentials, and work authorization or location walls are checked mechanically against the buyer's profile. Credentials listed under a "Preferred Qualifications" (or similar) heading are never knockout walls: when the gate flags a credential, check the heading it sits under in the posting before killing the role. A preference the buyer does not hold is a disclosed gap, not a wall. A knocked-out role does not get a tailored resume; tell the buyer plainly which wall it hit.
 2. **Assemble the role packet** (main agent): the posting text, the bank judgment's supported terms (requirement -> allowed proofs, with direct/adjacent status), the cited evidence text plus each proof's verbatim source quotes, the relevant story arcs from `career-dossier.md` for any cited proof that carries a `story:` tag (so the drafting subagent sees the achievement arc, not just the atomic fact), the buyer's base resume lines, and the banned-claims phrases from the career KB's `banned-claims` wiki page (`python3 scripts/lib/kb_search.py page evidence-bank.json banned-claims`).
 2c. **Rank the posting's priorities** (main agent): read the posting and rank the top 5 real hiring priorities it is actually screening for, each with a short verbatim passage that proves the rank. Order the first half-page by this ranking: the Selected Impact block's first two bullets prove the top two priorities, then the current role leads with the next priorities. Hand the ranking to the drafting subagent with the role packet so its edits point at the top of the list.
 3. **Draft** (subagent, same model): spawn one subagent with the role packet and the production wording prompt in `references/resume-wording-prompt.md`. It returns a headline and line edits, every edit bound to bank requirements and proofs, with `evidence_status` and a `boundary_note` on any adjacent edit. It sees the packet and the prompts; nothing else.
@@ -101,7 +101,7 @@ The buyer's approval of the role was the approval of the resume. Before anything
 1. Render the tailored PDF at the `pagesize` in config.json (the installer set it from the buyer's country: Letter for US/CA/MX, A4 everywhere else).
 2. **Look at the actual PDF.** A passing receipt is not a visual review. Check for clipped text, overlapping lines, broken glyphs, and malformed sections.
 3. With auto-apply on: submit the application and verify the receipt.
-4. With auto-apply off (the default): stage the finished package with the direct apply link for the buyer to submit themselves.
+4. With auto-apply off (the default): stage the finished package for the buyer to submit themselves: attach the tailored PDF in chat and include the direct apply link. "Staged" means the buyer holds the resume in hand, not that a file exists on the agent's machine. A finished resume the buyer never received is not a delivered package.
 5. If the role cannot be submitted cleanly (broken link, account creation required, questions you cannot answer from the profile), do not force it: stage it as "Needs your attention" with the blocker named, whichever mode is on.
 
 ## Package layout
