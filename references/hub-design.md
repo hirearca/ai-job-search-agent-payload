@@ -48,6 +48,8 @@ Floating glass sidebar (desktop): Overview, Roles, Tracker, Profile, Settings, p
 - Every consequential action answers in under a second with a toast confirming what happened.
 - Approving a role with auto-apply on says: "Approved. Tailoring your resume now, then it submits itself."
 - Numbers are always live: stat cards, pipeline counts, and nav badges derive from the same state.
+- Card copy never goes stale: every status-dependent field on a role card (badge, callout, gap line) is derived from the role's current status and current data at render time, never from text stored under an older status. When a role's status changes, refresh all of its status-dependent copy in the same update. Held-only wording never renders on a role whose status is not held.
+- Card copy always derives from the role's current status. When a status changes (held to new, new to up next, anything), every status-dependent field (flag, gap, daily line, callout) re-renders from the new status. Copy written for a previous status never survives the transition; stale wording on a card is a defect, not a cosmetic quirk.
 - Chat continually points back here ("it's in your hub"). The hub never asks the buyer to decide in two places.
 - No em dashes in buyer-facing copy. Plain words, grade-7 reading level. Never use jargon like "centre of gravity" in buyer copy; call them core requirements.
 
