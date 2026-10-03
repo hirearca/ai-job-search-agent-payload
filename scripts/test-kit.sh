@@ -2524,6 +2524,15 @@ else
   bad "finisher suite failed"; tail -20 /tmp/finisher-suite.log
 fi
 
+# 37. attachresume forbids the shareable-link route for resumes (dogfood
+# 2026-10-03: the agent generated shareable links for three resumes and each
+# link fired a permission prompt to the buyer's phone).
+grep -qi "shareable link" "$KIT/references/hub-design.md" \
+  && grep -qi "permission prompt" "$KIT/references/hub-design.md" \
+  && grep -qi "directly, one card per call" "$KIT/references/hub-design.md" \
+  && ok "hub: attachresume forbids the shareable-link route" \
+  || bad "hub: attachresume shareable-link rule missing"
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
