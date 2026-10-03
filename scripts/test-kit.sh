@@ -1847,6 +1847,28 @@ python3 "$GATE" kb-readiness "$T/kb_noprofile.json" >/dev/null 2>&1 \
 python3 "$GATE" kb-readiness "$T/kb_dupe.json" >/dev/null 2>&1 \
   && bad "readiness: duplicate proofs should fail" \
   || ok "readiness: duplicate proofs rejected"
+# 33f-iii. kb-readiness --for-build: skips the three base_lines-derived checks
+# (most-recent-role order, frozen contact lines, profile section), which are
+# the build's own outputs and can never pass before the first build.
+python3 -c "
+import json,sys
+t=sys.argv[1]
+kb=json.load(open(t+'/kb_small.json'))
+kb['base_lines']=[]
+json.dump(kb,open(t+'/kb_nolines.json','w'))
+" "$T"
+python3 "$GATE" kb-readiness --for-build "$T/kb_nolines.json" >/dev/null 2>&1 \
+  && ok "readiness --for-build: no base_lines is not a failure" \
+  || bad "readiness --for-build: should pass without base_lines"
+python3 "$GATE" kb-readiness --for-build "$T/kb_noproof.json" >/dev/null 2>&1 \
+  && bad "readiness --for-build: employer without proof should still fail" \
+  || ok "readiness --for-build: proof coverage still enforced"
+python3 "$GATE" kb-readiness --for-build "$T/kb_dupe.json" >/dev/null 2>&1 \
+  && bad "readiness --for-build: duplicate proofs should still fail" \
+  || ok "readiness --for-build: duplicates still rejected"
+python3 "$GATE" kb-readiness "$T/kb_nolines.json" >/dev/null 2>&1 \
+  && bad "readiness: default mode must still require base_lines" \
+  || ok "readiness: default mode unchanged"
 python3 "$GATE" kb-readiness "$T/kb_small.json" >/dev/null 2>&1 \
   && ok "readiness: healthy small bank passes" || bad "readiness: small bank"
 python3 "$GATE" kb-readiness "$T/kb_small.json" 2>/dev/null | grep -q '"page_target": "LIGHT"' \

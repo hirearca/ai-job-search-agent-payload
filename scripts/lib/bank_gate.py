@@ -69,10 +69,14 @@ Usage:
       cited proof. A proof imported from the buyer's old resume
       (source "legacy-resume") may not back a line until the buyer has
       confirmed it in chat (confirmed: true). exit 0 = pass.
-  python3 bank_gate.py kb-readiness evidence-bank.json [job-families.json]
+  python3 bank_gate.py kb-readiness evidence-bank.json [job-families.json] [--for-build]
       structural readiness gate: every employer/venture has >= 1 proof,
       the most recent role is covered, frozen contact lines exist, a
-      profile section exists, no duplicate proofs. Then prints advisory
+      profile section exists, no duplicate proofs. With --for-build, the
+      three base_lines-derived checks (most-recent-role order, frozen
+      contact lines, profile section) are skipped: they are the build's
+      own outputs and can never pass before the first build. Build mode
+      checks proof coverage and duplicates only. Then prints advisory
       signals: page target (READY-2PAGE / READY-1PAGE / LIGHT), number
       density, quote quality, and skill-tag coverage against the job
       families the buyer targets. LIGHT permits one-page tailoring;
@@ -1321,10 +1325,16 @@ def _kb_line_kind(line: dict) -> str:
     return _line_kind(line.get("line_id", ""))
 
 
-def _readiness_problems(kb: dict) -> list[str]:
+def _readiness_problems(kb: dict, for_build: bool = False) -> list[str]:
     """Structural readiness problems: the hard gate. No volume thresholds
     here by design: a hard number plus "add 2-3 quantified achievements"
-    prompts is a confabulation machine. Structural coverage only."""
+    prompts is a confabulation machine. Structural coverage only.
+
+    With for_build=True (first baseline build), the three base_lines-derived
+    checks are skipped: most-recent-role order, frozen contact lines, and the
+    profile section are the build's own outputs and can never pass before the
+    first build. Build mode checks proof coverage and duplicates only.
+    """
     problems: list[str] = []
     proofs = kb.get("proofs", [])
     lines = kb.get("base_lines", [])
@@ -1341,29 +1351,30 @@ def _readiness_problems(kb: dict) -> list[str]:
             problems.append(
                 f"role {ent.get('name', eid)!r} has no proof; add at least one "
                 "evidence-backed fact for it")
-    # Most recent role: the first work entity referenced by base_lines in
-    # document order (the resume leads with it, so it must be covered).
-    order: list[str] = []
-    for line in lines:
-        for pid in line.get("proof_ids", []) or []:
-            proof = proofs_by_id.get(pid, {})
-            for eid in proof.get("entity_ids", []) or []:
-                if eid in work and eid not in order:
-                    order.append(eid)
-    if work and not order:
-        problems.append(
-            "no base line cites a proof for any employer or venture; the "
-            "resume would have no experience section")
-    elif order and not proofs_by_entity.get(order[0]):
-        problems.append(
-            f"most recent role {entities[order[0]].get('name', order[0])!r} "
-            "has no proof; the resume leads with this role")
-    if not any(line.get("frozen") for line in lines):
-        problems.append(
-            "no frozen contact lines; mark the buyer's name, email, phone, and "
-            "location lines frozen at intake so they can never be edited")
-    if not any(_kb_line_kind(line) == "profile" for line in lines):
-        problems.append("no profile section; the resume needs a profile summary")
+    if not for_build:
+        # Most recent role: the first work entity referenced by base_lines in
+        # document order (the resume leads with it, so it must be covered).
+        order: list[str] = []
+        for line in lines:
+            for pid in line.get("proof_ids", []) or []:
+                proof = proofs_by_id.get(pid, {})
+                for eid in proof.get("entity_ids", []) or []:
+                    if eid in work and eid not in order:
+                        order.append(eid)
+        if work and not order:
+            problems.append(
+                "no base line cites a proof for any employer or venture; the "
+                "resume would have no experience section")
+        elif order and not proofs_by_entity.get(order[0]):
+            problems.append(
+                f"most recent role {entities[order[0]].get('name', order[0])!r} "
+                "has no proof; the resume leads with this role")
+        if not any(line.get("frozen") for line in lines):
+            problems.append(
+                "no frozen contact lines; mark the buyer's name, email, phone, and "
+                "location lines frozen at intake so they can never be edited")
+        if not any(_kb_line_kind(line) == "profile" for line in lines):
+            problems.append("no profile section; the resume needs a profile summary")
     seen_text: dict[str, str] = {}
     for proof in proofs:
         norm = re.sub(r"\W+", "", str(proof.get("text", "")).lower())
@@ -1511,13 +1522,17 @@ def _readiness_signals(kb: dict, families: list[dict]) -> dict:
     }
 
 
-def cmd_kb_readiness(kb_path: str, families_path: str | None = None) -> int:
+def cmd_kb_readiness(kb_path: str, families_path: str | None = None,
+                     for_build: bool = False) -> int:
     """Structural readiness gate plus page-target recommender.
 
     Hard gate (exit 1): every employer/venture has >= 1 proof, the most
     recent role is covered, frozen contact lines exist, a profile section
-    exists, no duplicate proofs. No volume thresholds: hard numbers plus
-    "add 2-3 quantified achievements" prompts are a confabulation machine.
+    exists, no duplicate proofs. With for_build=True (first baseline build),
+    the three base_lines-derived checks are skipped: they are the build's own
+    outputs and can never pass before the first build. No volume thresholds:
+    hard numbers plus "add 2-3 quantified achievements" prompts are a
+    confabulation machine.
 
     Advisory signals (reported, never blocking): page target
     (READY-2PAGE / READY-1PAGE / LIGHT), chosen by projected fill: years of
@@ -1536,13 +1551,14 @@ def cmd_kb_readiness(kb_path: str, families_path: str | None = None) -> int:
         validate_kb(kb)
     except GateFailure as exc:
         raise GateFailure(f"readiness: career profile failed validation: {exc}")
-    problems = _readiness_problems(kb)
+    problems = _readiness_problems(kb, for_build=for_build)
     if problems:
         for problem in problems:
             print(f"readiness: {problem}", file=sys.stderr)
+        blocked = "the baseline build" if for_build else "tailoring"
         raise GateFailure(
             f"readiness: STRUCTURAL FAIL ({len(problems)} problem(s)); "
-            "tailoring is blocked until these are fixed")
+            f"{blocked} is blocked until these are fixed")
     families: list[dict] = []
     if families_path:
         families_data = _load(families_path)
@@ -1972,9 +1988,11 @@ def main(argv: list[str]) -> int:
         return _run(cmd, _seat_check_argv, *rest)
     if cmd == "check-density":
         return _run(cmd, _density_argv, *rest)
-    if cmd == "kb-readiness" and len(rest) in (1, 2):
-        return _run(cmd, cmd_kb_readiness, rest[0],
-                    rest[1] if len(rest) == 2 else None)
+    if cmd == "kb-readiness" and len(rest) in (1, 2, 3):
+        for_build = "--for-build" in rest
+        args = [r for r in rest if r != "--for-build"]
+        return _run(cmd, cmd_kb_readiness, args[0],
+                    args[1] if len(args) > 1 else None, for_build)
     print(f"unknown command: {cmd}", file=sys.stderr)
     return 2
 
