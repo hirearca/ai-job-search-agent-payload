@@ -28,6 +28,7 @@ Floating glass sidebar (desktop): Overview, Roles, Tracker, Profile, Settings, p
 
 ### 3. Tracker
 - A **table**, not a kanban. One row per live application. Columns: Company (with monogram), Role, Stage (chip: Up Next / Applied / Interviewing / Decision), Pay, Applied date, **Next step** (the single next action; this column is the point of the tracker), Receipt ("Confirmed" green / "Pending" amber).
+- The tracker is read-only by design: it records decisions but never takes them. Approvals happen on role cards only, the chat quick replies or the hub's Approve/Decline buttons, which are the same action. No decision control lives on the tracker.
 - Stage filter chips across the top (All, Up Next, Applied, Interviewing, Decision). Row hover lifts the row. Summary stats above: active applications, interviews this week, offers.
 - Stages mirror the pipeline strip exactly. Decision and Withdrawn rows keep their outcome and any feedback ("You withdrew · band fit", "Rejected · feedback logged").
 

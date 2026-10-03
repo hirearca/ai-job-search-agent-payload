@@ -141,7 +141,7 @@ Everything with a judgment boundary resolves in the buyer's favor. Answer agains
 
 ## Step 7: Rank, draw the line, hand it over
 
-Present **one ranked list**, highest score first, with a **suggested cutoff line** drawn where the verdicts shift from worth-applying to not. The buyer moves the line. They approve what is above it, swipe through the cards, decline what they do not want.
+Present **one ranked list**, highest score first, with a **suggested cutoff line** drawn where the verdicts shift from worth-applying to not. The buyer moves the line. They tap Apply on what is above it, Decline on what they do not want, one tap per card.
 
 ## Resolve the apply link (brief time only)
 

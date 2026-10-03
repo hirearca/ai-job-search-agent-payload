@@ -1,7 +1,7 @@
 ---
 name: morning-brief
-version: "1.3.0"
-description: "The daily morning brief. Delivers the ranked role list as swipeable role cards, collects the buyer's apply/decline decisions, escalates backlogs, and moves approved roles into the application queue."
+version: "1.4.0"
+description: "The daily morning brief. Delivers the ranked role list as role cards with one-tap Apply/Decline, collects the buyer's decisions, escalates backlogs, and moves approved roles into the application queue."
 ---
 
 # Morning Brief
@@ -41,9 +41,22 @@ Then present the **role cards**, one per role on the ranked list, highest fit fi
 - The fit band and verdict in buyer words (strong fit, good fit, a stretch, more gap than fit, not for you). The exact score lives only in the hub's expandable "Why this score" breakdown, never on the card.
 - **Why they fit**: 2-3 lines tying the role's core requirements to specific evidence from their profile. Concrete, no fluff.
 - The honest gap, if any: what they do not have, stated plainly.
-- **Apply** and **Decline** controls. Swiping through the cards is the decision: apply keeps it, decline drops it.
+- **Apply** and **Decline** controls (see "How the buyer decides" below).
 
-Roles the buyer declines move to Withdrawn and leave the list. Roles they approve move from New to Up Next and enter the application queue: each approved role gets a tailored resume shown to the buyer for package approval; with auto-apply on it is then submitted and receipt-verified, with auto-apply off (the default) the buyer submits the staged package themselves. Use the message templates in `references/buyer-messages.md` for approval and decline wording.
+There are two approval gates, and they are not the same yes.
+
+- **Gate one: pursue this role.** Tapping Apply on a card moves the role from New to Up Next and into the application queue. It is never permission to submit anything.
+- **Gate two: submit this application.** Each approved role gets a tailored resume shown to the buyer for package approval; with auto-apply on it is then submitted and receipt-verified, with auto-apply off (the default) the buyer submits the staged package themselves. Only a specific "submit it" counts at gate two, a vague yes does not.
+
+Roles the buyer declines move to Withdrawn and leave the list. Use the message templates in `references/buyer-messages.md` for approval and decline wording.
+
+## How the buyer decides (Approval UX)
+
+Every role card renders two one-tap options using the chat client's quick replies: **Apply** and **Decline**. A tap is the decision: apply keeps it, decline drops it. Number the cards (1, 2, 3...) so a typed "apply 2" or "decline 1" also works as a fallback. The buyer never has to discover a typed command; the quick replies are always visible on screen.
+
+## Where decisions live
+
+Three surfaces, one rule each. The chat quick replies and the hub's Approve/Decline buttons are the same action writing to the same state. The tracker is read-only by design: it records decisions but never takes them. The buyer is never asked to decide in two places.
 
 ## The apply link on each card
 
@@ -51,7 +64,7 @@ Before a role card goes in front of the buyer, resolve its compliant apply link 
 
 ## When they decline: ask why
 
-A decline without a reason is a wasted signal. When the buyer swipes decline on a role, ask why with one-tap chips: **pay**, **work mode**, **company**, **title fit**, **location**, **other**, plus optional free text if they want to say more. Skipping is allowed: the decline is still recorded either way. Never badger; one ask, then move on.
+A decline without a reason is a wasted signal. When the buyer taps Decline on a role, ask why with one-tap chips: **pay**, **work mode**, **company**, **title fit**, **location**, **other**, plus optional free text if they want to say more. Skipping is allowed: the decline is still recorded either way. Never badger; one ask, then move on.
 
 Write every decline to `job-search-kit/declines.json`, one entry per decline:
 
@@ -101,5 +114,5 @@ Never auto-approve roles the buyer has not decided on. The "make the decision fo
 
 ## State changes
 
-- `new` -> `up_next` when the buyer swipes apply (or picks "make the decision for me").
-- `new` -> `withdrawn` when the buyer swipes decline.
+- `new` -> `up_next` when the buyer taps Apply (or types "apply N", or picks "make the decision for me").
+- `new` -> `withdrawn` when the buyer taps Decline (or types "decline N").

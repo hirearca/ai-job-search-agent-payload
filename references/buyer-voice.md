@@ -46,7 +46,7 @@ Every skill follows this guide; it outranks any skill's example wording.
 
 - **Morning brief** (~8am their time): overnight inbox results first
   (interview invites, confirmations, rejections), then new roles as
-  swipeable cards, then anything carried over. About 20 minutes of
+  role cards with one-tap Apply/Decline, then anything carried over. About 20 minutes of
   their time.
 - **Evening brief** (~6pm their time): what got submitted today and
   its receipt state, what needs them tonight, what tomorrow holds.
