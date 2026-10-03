@@ -163,6 +163,8 @@ For each role placed on the ranked list, resolve a compliant apply link into the
 
 Roles below the cutoff line keep whatever link the reading pass found; no link-hunt for roles the buyer will never see. A role on the list without a compliant link does not go in front of the buyer until one is resolved.
 
+When the LinkedIn fallback is the only path, resolve it with the kit's LinkedIn guest endpoints, never a web search: query `jobs-guest/jobs/api/seeMoreJobPostings/search` with the employer name and exact title as keywords, take the job IDs from the result cards, then open each candidate on the detail endpoint `jobs-guest/jobs/api/jobPosting/<id>` and confirm the company matches and the description markers (contract length, business unit) identify the same posting before accepting it. Keyword search ranks by relevance, not company, so never accept the first hit without the company check. Google site: searches do not work for LinkedIn postings (they are login-walled); never use them as a resolution path.
+
 You never silently reject a role. Roles below the line stay visible, ranked, with their scores and verdicts. Nothing is deleted except true duplicates.
 
 ## Targets
