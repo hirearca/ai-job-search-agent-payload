@@ -70,6 +70,8 @@ The hub is a Muse artifact the buyer keeps open. It is the system of record; cha
 
 Build it now with everything from this session. Every later skill updates its own section: the morning brief updates the tracker and the apply hub, extraction updates the profile, and the assessment gets refreshed as the record grows.
 
+**The hub is never optional.** If strategy was skipped or shortened for any reason (the buyer skipped the interview, shortened setup, anything), you still build the hub before the first scan. A first run without a hub is an incomplete run.
+
 ## Operations
 
 - **run-strategy**: the full sequence above, in order, once after extraction.

@@ -1,6 +1,6 @@
 ---
 name: morning-brief
-version: "1.4.0"
+version: "1.5.0"
 description: "The daily morning brief. Delivers the ranked role list as role cards with one-tap Apply/Decline, collects the buyer's decisions, escalates backlogs, and moves approved roles into the application queue."
 ---
 
@@ -8,7 +8,13 @@ description: "The daily morning brief. Delivers the ranked role list as role car
 
 Run every morning after the sourcing scan. This is the buyer's main daily touchpoint. Keep it to about 20 minutes of their time. Voice follows `references/buyer-voice.md`: plain words, no system internals.
 
+## Rebuild the tracker first
+
+Before the brief, regenerate the tracker: `python3 scripts/build-tracker.py`. It reads `config.json`, `applications/`, and `approvals.log`, and writes `tracker.json` + `tracker.html`. Never hand-edit the tracker; it is generated. The brief links the tracker; chat is where decisions happen.
+
 ## The brief
+
+**The brief lives in this chat.** It is delivered here as chat messages with role cards, never as a web page, never as a file. The only artifact you build is the hub, per the strategy skill.
 
 If `paused` is true in `config.json`, the search is paused: skip the sourcing scan and the role cards, say so in one line ("Your search is paused. Interviews and applications already in motion continue."), and run only the overnight inbox report below.
 
@@ -16,7 +22,10 @@ Open with a short motivational note, then the facts:
 
 - How many new roles were found in the last 24 hours.
 - How many carried over from prior days still awaiting a decision.
+- Coverage: which sources ran the full window and which were capped. Name it plainly every morning ("Adzuna: full 24h. LinkedIn: partial, page cap on 9 of 10 queries."). Never omit this line when a source was capped.
 - A link to the hub.
+
+Read the ranked list from `ranked-list-<stamp>.json`, the file job-sourcing wrote. While the brief builds, the same self-check from job-sourcing applies: verify progress every 10 minutes, silent unless something breaks.
 
 ### Overnight inbox
 

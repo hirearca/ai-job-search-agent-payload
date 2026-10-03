@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.1.0"
+version: "1.2.0"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 ---
 
@@ -9,6 +9,8 @@ description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from
 Run once every morning. Your output is a ranked list of roles with a suggested cutoff line, ready for the morning brief.
 
 ## Step 1: Sweep (LinkedIn + Adzuna)
+
+**Announce the scan first.** Before anything else, send the buyer one line: "On it, going through today's jobs now. I'll ping you when the brief is ready." One announcement per scan, never per subagent, never per retry. Then run everything below without further buyer chatter.
 
 One command runs the whole scan. It reads the buyer's `universe_titles`, requirements, country, and Adzuna key from `config.json`, searches LinkedIn's guest endpoint (no login, no key) and Adzuna inside the request budget, applies the title pre-filter and the location gate, and writes the report:
 
@@ -26,7 +28,11 @@ Every lead also carries a canonical `role` object: the one role shape every sour
 
 The sweep already runs every title through `scripts/lib/title_domain.py` against the buyer's title policy (`out` dropped, `in` and level-matching `review` kept) and every location through the buyer-country gate. Do not re-run those by hand.
 
-**Request budget (Adzuna personal tier):** 25 calls/minute, 250/day, 1,000/week, 2,500/month. The script reserves every call in `request-budget.json` and stops that source rather than overspends: a refused reservation ends that source's run, and the sweep continues with the others. Say so plainly and do not call the API until it is fixed. Run the daily scan in one pass; do not burn the budget on re-scans.
+**Request budget (Adzuna personal tier):** 25 calls/minute, 250/day, 1,000/week, 2,500/month. The script reserves every call in `request-budget.json` and stops that source rather than overspends: a refused reservation ends that source's run, and the sweep continues with the others. Say so plainly and do not call the API until it is fixed.
+
+**The LinkedIn page cap.** LinkedIn's guest endpoint returns at most 10 pages per query per location. When a query hits the cap, coverage for that query is partial. Never silently accept partial coverage: record which queries capped in the sweep report, carry each capped query's pagination cursor in `sweeps/pagination-cursors.json`, and resume from the cursor on the next pass.
+
+**Multi-pass schedule.** The morning pass uses the full 24-hour window and feeds the morning brief; it is the only pass the buyer is told about. Shorter top-up passes run later in the day with a shorter window (last 6 hours), so the cap rarely binds. Top-up passes stay silent unless a role scores `apply` or `close_match`, in which case it goes into the next brief, never as an interruption. Adzuna runs on the morning pass only, to protect the monthly budget.
 
 ## Step 2: Capture (full JDs)
 
@@ -54,6 +60,8 @@ Before any reading or scoring effort, confirm each captured posting is real and 
 Verification failures are recorded with their reason in the sweep report. Nothing is silently discarded.
 
 ## Step 3: Read (the JD reading pass)
+
+Run the reading pass with the production prompt in `references/reading-pass-prompt.md`. Fill its bracketed blocks per posting (the posting text, the buyer's named deal-breakers, their pay floor). Every agent uses that prompt, verbatim. Never write your own reading prompt.
 
 The sweep's mechanical filter only checked title and location. Now subagents read every surviving JD, one pass per posting, and extract the facts the sweep cannot see:
 
@@ -143,6 +151,8 @@ Everything with a judgment boundary resolves in the buyer's favor. Answer agains
 
 Present **one ranked list**, highest score first, with a **suggested cutoff line** drawn where the verdicts shift from worth-applying to not. The buyer moves the line. They tap Apply on what is above it, Decline on what they do not want, one tap per card.
 
+Write the ranked list to `ranked-list-<stamp>.json` in the kit folder: one entry per role with its score, verdict, cutoff position, and canonical fields. The morning brief reads this file; it is the only handoff between the two skills. If the file is missing, the brief stops and says so; the list is never rebuilt from memory.
+
 ## Resolve the apply link (brief time only)
 
 For each role placed on the ranked list, resolve a compliant apply link into the canonical role's `canonical_url`, tagged `direct` in `field_provenance`. Precedence:
@@ -158,6 +168,18 @@ You never silently reject a role. Roles below the line stay visible, ranked, wit
 ## Targets
 
 Aim for roughly **20 roles on the morning list**, 30 at most. If the scan returns far fewer, say so plainly in the brief rather than padding with weak roles. Carry over unreviewed roles from prior days; they stay on the list until the buyer decides.
+
+## While it runs (self-check)
+
+Every background stage above gets a health check on a fixed cadence: every 10 minutes, verify the stage is progressing and its expected outputs exist (sweep report, capture index, batch files, ranked list). On a stall or failure, retry the stage once, then report it plainly. This check is part of the skill. It is never mentioned to the buyer; the buyer hears about the scan exactly twice: the kickoff line and the brief.
+
+## Time the run
+
+Every scan records wall-clock seconds per stage (sweep, capture, verify, read, score) into the sweep report. Once a week, recompute the p95 total and set the scan start time: brief time minus p95 total minus 30 minutes buffer. The scan starts early enough that the brief lands on time; the start time is derived from measured data, never guessed.
+
+## First scan: build the hub in the background
+
+On the very first scan, while the sweep runs, build (or refresh) the hub artifact to the contract in `references/hub-design.md` with everything the scan produces. The hub is the first results surface the buyer sees: the chat brief points into it, never replaces it. A first run that ends without a current hub is an incomplete run.
 
 ## State changes
 

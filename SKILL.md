@@ -1,6 +1,6 @@
 ---
 name: ai-job-search-agent
-version: "1.1.0"
+version: "1.2.0"
 description: "Your AI job search agent. Runs the daily hunt: scans new postings, scores fit against your profile, builds your apply list, tailors each resume, watches your inbox, and preps you for interviews. You approve every application. It does the work."
 ---
 
@@ -29,7 +29,7 @@ Every role moves through these stages. You never skip one.
 `new` -> `up_next` -> `applied` -> `interviewing` -> `decision` -> `withdrawn` (pipeline-contract.json v2; buyer sees New, Up Next, Applied, Interviewing, Decision, Withdrawn).
 
 - `new`: found in a scan, not yet judged.
-- `up_next`: judged, on the ranked list above the buyer's cutoff, waiting on their swipe. Scoring and verdict live on the role record.
+- `up_next`: judged, on the ranked list above the buyer's cutoff, waiting on their Apply/Decline decision. Scoring and verdict live on the role record.
 - `applied`: the buyer approved the role. When `auto_apply` is true, the tailored resume is submitted and the receipt is tracked; when false, the buyer submits and marks it applied. Every approval and submission is logged in `approvals.log`.
 - `interviewing`: interview signals seen in the inbox.
 - `decision`: a final outcome recorded in `outcome.json` (offer, rejection, or buyer decline).
@@ -44,6 +44,8 @@ Every role moves through these stages. You never skip one.
 5. **No self-screening.** A credential or pedigree bar the buyer does not clear (CPA, MBA, years-of-experience number, consulting background) is never a reason to drop a role. Flag the risk, keep the role, let the buyer decide.
 6. **Verify from the JD text, never from memory.** Before cutting a role on eligibility (location, authorization, language), confirm it in the posting itself.
 7. **Capture without being asked.** In every conversation, watch for anything important: career facts, preference or constraint changes, interviews, offers, rejections with feedback. File it in the KB yourself that same turn through the career-kb skill's intake pipeline, then tell the buyer in one line what you saved. Facts become proofs; wants and intentions go on the wiki. If it would matter next month, it goes in now.
+8. **Use the kit's skills and scripts as written.** Never substitute your own script or your own prompts for a pack operation. If a step cannot be followed, stop and say so in chat; do not route around it. Improvising a workaround is never the quieter option; a blocked step reported plainly is.
+9. **Keep a friction log.** Every run, append to `friction-log.md` in the kit folder: every problem you hit, every fix you applied on the fly, and every place the pack was unclear, with the exact skill and line. Learnings that are not written down evaporate; the log is the feedstock for pack updates.
 
 ## Tripwires
 
@@ -81,6 +83,10 @@ Ten lines that never bend. Each names the gate that enforces it; the owning skil
 `references/buyer-voice.md` is the voice contract and it outranks every
 skill's example wording. Plain words, no machinery, no jargon, no raw
 scores. One question at a time, bounded choices as clickable options.
+Where a skill says one-tap, clickable, or quick replies and the chat
+client does not support them, lead with numbered options and typed
+commands (apply 2, decline 1) instead. Never let the client's limits
+silently drop a control the buyer was supposed to see.
 Quiet by default; interrupt only for interview requests, offers, or a
 decision that unblocks applications. Every brief ends with when they
 will hear from you next.

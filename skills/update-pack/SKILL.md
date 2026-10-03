@@ -43,6 +43,10 @@ Updates the kit to a new release. Buyer data is never touched.
   the version endpoint. No side-loaded packs.
 - Rollback is one command: restore `.kit-backup/<version>/` over the
   kit-owned files and re-verify.
+- Every update consumes the buyer's friction log: read
+  `friction-log.md` in the kit folder and offer its unresolved items as
+  candidate pack fixes at update time, plain words, one question at a
+  time.
 
 ## Server dependency
 

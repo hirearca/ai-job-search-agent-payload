@@ -66,6 +66,15 @@ The buyer gives you messy stuff: voice notes, a resume file, answers to intervie
 4. **Normalize.** Link each proof to entities (create them first with add-entity, checking aliases so "Acme" does not become a second company), and tag it with short lowercase tags. Reuse tags already in the bank before inventing new ones.
 5. **Write and validate.** Append the proofs, then run validate-kb. Exit 0 or you stop and fix.
 
+### Intake path: the buyer already has their history somewhere
+
+When the buyer skips the interview (they hand you a resume, a LinkedIn export, or point at an existing record instead of answering questions), do not invent a new capture method. Import, then validate:
+
+1. **Read.** Read every document they gave you, or call the source they named. Never edit the source material, only read it.
+2. **Attribute per fact.** Every proof's `source` names the document and where the fact came from ("resume, Acme Corp entry", "linkedin-export, experience section"). A fact with no attributable source does not go in.
+3. **Fill the gaps with one question round.** Import covers what the documents say; anything the documents cannot say (the numbers behind a claim, scope, outcomes) gets asked in one bounded round, then stop. Do not re-run the full interview.
+4. **Validate.** Same gate, same bar: exit 0 or you stop and fix.
+
 ## Conflicts
 
 Two sources disagree ("team of 6" in the voice note, "team of 5" on the resume)? Do not pick silently. Ask the buyer which is right, keep the right one, retire the wrong one. The buyer is the source of truth.
