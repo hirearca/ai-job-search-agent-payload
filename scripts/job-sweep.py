@@ -492,9 +492,14 @@ def _load_cursors():
 
 def _persist_linkedin_cursors(cursors, states):
     """Write back resume offsets: a query that hit the page cap keeps its
-    cursor at the offset where this pass stopped; a query that finished
-    without capping has its cursor cleared."""
+    cursor at the offset where this pass stopped; a query that was checked
+    and finished without capping has its cursor cleared. A query that was
+    never attempted this pass (early exit on a rate limit, HTTP failure, or
+    budget cap) keeps whatever cursor it had: deleting it would lose the
+    resume point for pages already fetched."""
     for s in states:
+        if not s.get("attempted"):
+            continue
         key = _cursor_key(s["kw"], s["loc"])
         if s.get("capped"):
             if cursors.get(key, {}).get("offset") != s["offset"]:
@@ -525,7 +530,7 @@ def src_linkedin(days):
                 offset = 0
             states.append({"kw": kw, "loc": locn, "offset": offset, "pages": 0,
                            "ids": set(), "done": False, "capped": False,
-                           "resumed": offset > 0})
+                           "attempted": False, "resumed": offset > 0})
     f_tpr = f"r{days * 86400}"
     try:
         while any(not s["done"] for s in states):
@@ -545,6 +550,10 @@ def src_linkedin(days):
                     state["done"] = True
                     state["capped"] = True
                     continue
+                # A request is about to go out for this query: its cursor is
+                # now owned by this pass. Queries that never reach this point
+                # (early exit above) keep their saved cursor untouched.
+                state["attempted"] = True
                 q = urllib.parse.urlencode({"keywords": kw, "location": locn,
                                             "f_TPR": f_tpr, "start": start})
                 url = ("https://www.linkedin.com/jobs-guest/jobs/api/"
