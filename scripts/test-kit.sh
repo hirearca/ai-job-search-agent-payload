@@ -110,6 +110,9 @@ JOB_SEARCH_KIT="$T/job-search-kit" python3 "$KIT/scripts/job-sweep.py" --decide 
 JOB_SEARCH_KIT="$T/job-search-kit" python3 "$KIT/scripts/job-sweep.py" --decide li-2 --as surfaced >/dev/null 2>&1
 JOB_SEARCH_KIT="$T/job-search-kit" python3 "$KIT/scripts/job-sweep.py" --undecided 2>/dev/null | grep -q "li-2" \
   && ok "sweep: --undecided lists open leads" || bad "sweep --undecided"
+JOB_SEARCH_KIT="$T/job-search-kit" python3 "$KIT/scripts/job-sweep.py" --decide li-3 --as captured --why "test" >/dev/null 2>&1
+JOB_SEARCH_KIT="$T/job-search-kit" python3 "$KIT/scripts/job-sweep.py" --undecided 2>/dev/null | grep -q "li-3" \
+  && bad "sweep --undecided lists terminal captured lead" || ok "sweep: --undecided excludes terminal states"
 JOB_SEARCH_KIT="$T/job-search-kit" python3 -c "
 src = open('$KIT/scripts/job-sweep.py').read().split('if __name__')[0]
 g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-sweep.py'}
@@ -150,6 +153,35 @@ python3 "$KIT/scripts/job-capture.py" --check-expired "$T/clean.md" 2>/dev/null 
   && ok "capture: --check-expired says clean when clean" || bad "capture --check-expired clean"
 grep -q "Step 2b" "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "sourcing: legitimacy verification step documented" || bad "sourcing Step 2b"
+# 5d. Capture: --url identity args exist; write_posting never silently
+# replaces one posting with another (the topup2 --url collision).
+python3 "$KIT/scripts/job-capture.py" --help 2>/dev/null | grep -q "url-company" \
+  && ok "capture: --url identity args documented" || bad "capture --url args"
+JOB_SEARCH_KIT="$T/job-search-kit" python3 -c "
+import pathlib
+src = open('$KIT/scripts/job-capture.py').read().split('def main')[0]
+g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-capture.py'}
+exec(compile(src, 's', 'exec'), g)
+pathlib.Path('$T/job-search-kit/postings').mkdir(parents=True, exist_ok=True)
+# bare-URL slugs get a 48-bit digest; identified slugs keep 24 bits
+bare = g['slugify']({'url': 'https://example.com/only-url'})
+assert bare.startswith('posting-') and len(bare) == len('posting-') + 12, bare
+named = g['slugify']({'id': 'x1', 'company': 'Acme', 'title': 'Analyst', 'url': 'https://example.com/a'})
+assert named.rsplit('-', 1)[1].__len__() == 6, named
+ja = {'id': 'x1', 'company': 'Acme', 'title': 'Analyst', 'url': 'https://example.com/a'}
+p1, _ = g['write_posting'](ja, 'body text here', 'home-area', 'fetched')
+assert p1.exists(), 'first capture missing'
+jb = {'id': 'x1', 'company': 'Acme', 'title': 'Analyst', 'url': 'https://example.com/b'}
+try:
+    g['write_posting'](jb, 'different body', 'home-area', 'fetched')
+    raise AssertionError('overwrite of a different posting was allowed')
+except SystemExit as e:
+    assert 'refusing to overwrite' in str(e), e
+assert 'example.com/a' in p1.read_text(), 'original file destroyed'
+# the same URL refreshing itself stays allowed
+p2, _ = g['write_posting'](ja, 'body text here v2', 'home-area', 'fetched')
+assert p2 == p1 and 'v2' in p1.read_text(), 'refresh path broke'
+" 2>/dev/null && ok "capture: write_posting refuses cross-posting overwrite" || bad "capture overwrite guard"
 
 # 6. Bank gate: good judgment passes, bad judgment fails.
 cat > "$T/bank_good.json" <<'EOF'

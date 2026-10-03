@@ -35,7 +35,9 @@ Usage:
                                                   so a chat-session teardown
                                                   cannot kill it
   job-capture.py --from-daily 2026-08-14 --limit 20
-  job-capture.py --url <posting url>              one posting
+  job-capture.py --url <posting url>              one posting (quote the URL; add
+                                                  --url-id/--url-company/--url-title
+                                                  so the filename carries identity)
   job-capture.py --refresh                        re-fetch what is already saved
 
 Reads the sweep report at sweeps/sweep-<stamp>.json (the "jobs" and
@@ -508,18 +510,44 @@ def slugify(job):
     Two sources carrying the same role now make two files. That is the honest
     outcome: deduping seats is the ledger's job, and a filename that dedupes by
     accident loses a real posting to save a byte.
+
+    A bare --url capture with no company or title has no identity in the stem
+    at all: every such file is "posting-<digest>", and a short digest is the
+    only thing separating one stranger URL from another. Those get a 48-bit
+    digest instead of 24. Pass --url-id/--url-company/--url-title and the stem
+    carries real identity again.
     """
     key = job.get("id") or job.get("url") or ""
-    s = re.sub(r"[^a-z0-9]+", "-",
-               f"{job.get('company', '')} {job.get('title', '')}".lower()).strip("-")
-    s = s[:80].rstrip("-") or "posting"
-    return f"{s}-{hashlib.sha256(key.encode()).hexdigest()[:6]}"
+    stem = re.sub(r"[^a-z0-9]+", "-",
+                 f"{job.get('company', '')} {job.get('title', '')}".lower()).strip("-")
+    stem = stem[:80].rstrip("-")
+    digest_len = 6 if stem else 12
+    s = stem or "posting"
+    return f"{s}-{hashlib.sha256(key.encode()).hexdigest()[:digest_len]}"
 
 
 def write_posting(job, text, verdict, origin):
     """One file per posting: the facts on top, the employer's own words below."""
     slug = slugify(job)
     path = POSTINGS / f"{slug}.md"
+    if path.exists():
+        # Never silently replace one posting with another. Two different
+        # postings landing on the same path is a collision, not a refresh:
+        # fail loudly so the run retries with real identity instead of
+        # destroying the earlier file with a clean exit code. The same URL
+        # overwriting itself is the legitimate --refresh path and stays allowed.
+        try:
+            prior_fields = capture_frontmatter(path)
+        except OSError:
+            prior_fields = {}
+        prior_url = canonical_url(prior_fields.get("url"))
+        this_url = canonical_url(job.get("url"))
+        if prior_url and this_url and prior_url != this_url:
+            raise SystemExit(
+                f"refusing to overwrite {path.name}: it holds "
+                f"{prior_fields.get('url')}, new capture is {job.get('url')}. "
+                f"Pass --url-id/--url-company/--url-title so the slug carries "
+                f"identity, then retry.")
     now = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d %H:%M %Z")
     digest = hashlib.sha256(text.encode()).hexdigest()
 
@@ -616,7 +644,11 @@ def wake_me():
 
 def load_jobs(a):
     if a.url:
-        return [{"url": a.url, "company": "", "title": "", "location": ""}]
+        return [{"url": a.url,
+                 "id": a.url_id or "",
+                 "company": a.url_company or "",
+                 "title": a.url_title or "",
+                 "location": a.url_location or ""}]
     for name in (f"daily-{a.from_daily}.json", f"sweep-{a.from_daily}.json"):
         f = SWEEPS / name
         if f.exists():
@@ -707,6 +739,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--from-daily", help="sweep stamp, e.g. 2026-08-14")
     ap.add_argument("--url", help="one posting")
+    ap.add_argument("--url-id", default="",
+                    help="lead id for --url; goes into the capture filename")
+    ap.add_argument("--url-company", default="",
+                    help="employer name for --url; goes into the capture filename")
+    ap.add_argument("--url-title", default="",
+                    help="role title for --url; goes into the capture filename")
+    ap.add_argument("--url-location", default="",
+                    help="location string for --url")
     ap.add_argument("--limit", type=int, default=0, help="stop after N fetches")
     ap.add_argument("--refresh", action="store_true",
                     help="re-fetch postings already captured")

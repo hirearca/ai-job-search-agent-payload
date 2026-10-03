@@ -1501,8 +1501,11 @@ def main():
     ledger = load_ledger()
 
     if a.undecided:
+        # Awaiting a decision means not in any terminal state. "captured" is a
+        # recorded decision (WRITABLE_TERMINAL), so listing it here contradicts
+        # the display's own intent: leads in New with no decision recorded.
         rows = [(v.get("firstSurfaced") or v.get("at", ""), k, v)
-                for k, v in ledger.items() if v.get("state") in {"surfaced", "captured"}]
+                for k, v in ledger.items() if v.get("state") not in TERMINAL]
         rows.sort()
         print(f"{len(rows)} leads in New with no decision recorded\n")
         for first, jid, v in rows:

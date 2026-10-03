@@ -54,6 +54,18 @@ Floating glass sidebar (desktop): Overview, Roles, Tracker, Profile, Settings, p
 - Chat continually points back here ("it's in your hub"). The hub never asks the buyer to decide in two places.
 - No em dashes in buyer-facing copy. Plain words, grade-7 reading level. Never use jargon like "centre of gravity" in buyer copy; call them core requirements.
 
+## Hub actions
+
+When you build or refresh the hub, publish exactly these actions on it. They are the only way anything enters or changes the hub. Never edit the artifact's role list, tracker rows, or settings by hand outside these actions.
+
+- `gethub`: read the hub's current state (sections, roles, tracker rows, settings). Call it before any update so you never work from memory.
+- `addrole`: add one role to the apply hub from the ranked list. The input is the role's canonical object (the schema in `references/role-schema.json`): title, company, location, verdict, score band, pay range, the compliant apply link, the three one-liners, the gap stated plainly. The card renders from this input: the fit ring from the band, the pay bar with the role's own stated range as the axis and the buyer's floor marked, Approve/Decline wired to `deciderole`. Roles enter the hub ONLY through `addrole`, in ranked order. Never paste a role into the artifact by hand.
+- `deciderole`: Apply or Decline one role card. This and the chat quick replies are the same action writing to the same state.
+- `editrole`: change a role already in the hub: a status move, a field correction, a refresh of status-dependent copy. After a status change, refresh every status-dependent field (badge, callout, gap line) in the same call, deriving the wording from the current status and current data. Suppression rule: hide only the wording that belonged to the old status; the role's stored flag and gap text stays exactly as written, never replaced with generic filler.
+- `updatesettings`: change a buyer setting (toggles, rhythm, connected accounts). The tracker stays read-only: it records decisions, never takes them.
+
+If a scan produces ranked roles and the hub has no working `addrole` path for them, stop and report the pack gap plainly. Never work around a missing action by editing the artifact directly; a workaround today is a stale hub tomorrow.
+
 ## Data contract
 
 The hub renders from: `config.json` (target_titles, universe_titles, requirements, auto_apply, pay_floor), the evidence bank (profile, experience, skills, assessment), the ranked role list (title, company, location, fit, verdict, pay range, posting link, the three one-liners, gap, stage, receipt), and the activity log. Role cards and the strict score math come from the scoring rubric; this spec defines how they look and behave.

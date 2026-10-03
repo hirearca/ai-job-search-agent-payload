@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.2.0"
+version: "1.3.0"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 ---
 
@@ -43,6 +43,8 @@ python3 scripts/job-capture.py --from-daily 2026-09-30 --no-wake
 ```
 
 Score from the captures, never from the search card excerpt. A posting that cannot be fetched is not a drop: it lands on the unread list as work owing, because nothing has been decided about it.
+
+`--url` is for one-off captures only, never for batches: quote the URL (an unquoted `&` lets the shell truncate it) and pass `--url-id`, `--url-company`, `--url-title` so the capture file carries identity. A batch of URLs goes through `--from-daily` like everything else.
 
 ## Step 2b: Verify (posting legitimacy)
 
