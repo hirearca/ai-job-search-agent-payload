@@ -1,12 +1,14 @@
 ---
 name: resume-builder
-version: "1.0.0"
+version: "1.1.0"
 description: "Builds the buyer's baseline resume from their career KB: drafts every line bound to proofs, renders a real PDF, and gets the buyer's approval before it goes live."
 ---
 
 # Resume Builder
 
 Builds the one baseline resume everything else tailors from. Runs once after strategy (the KB holds proofs, the target titles and baseline requirements are set), and again whenever the buyer asks for a rebuild or the KB has grown enough that the baseline is stale.
+
+**Standing rule: the baseline is never a blocker.** Build it as soon as the KB is ready: run `python3 scripts/lib/bank_gate.py kb-readiness evidence-bank.json job-families.json` after strategy and whenever the KB grows. The moment it passes, build the baseline without waiting for the first role approval. The tailor queue discovering a missing baseline is a defect, not a discovery. (Proactive means early, not unapproved: the buyer still approves the baseline before it goes live.)
 
 ## The doctrine
 
