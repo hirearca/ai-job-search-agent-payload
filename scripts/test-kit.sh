@@ -1006,11 +1006,11 @@ grep -q "secrets.json" "$KIT/skills/update-pack/SKILL.md" \
   && grep -q "banned-claims" "$KIT/references/resume-review-prompt.md" \
   && ok "review: kill-it prompt exists, checks banned claims" \
   || bad "review prompt missing or incomplete"
-# 29b. Two-agent pipeline: subagent drafts, main agent reviews, buyer still approves.
+# 29b. Two-agent pipeline: subagent drafts, main agent reviews, no blind submissions.
 grep -qi "spawns a subagent" "$KIT/skills/resume-tailor/SKILL.md" \
   && grep -q "resume-review-prompt.md" "$KIT/skills/resume-tailor/SKILL.md" \
   && grep -q "check-banned" "$KIT/skills/resume-tailor/SKILL.md" \
-  && grep -q "The buyer always sees the resume before it goes anywhere" "$KIT/skills/resume-tailor/SKILL.md" \
+  && grep -q "No blind submissions, ever" "$KIT/skills/resume-tailor/SKILL.md" \
   && ok "tailor: two-agent pipeline with adversarial review" \
   || bad "tailor: two-agent pipeline incomplete"
 # 29c. Banned-claims page defined in career-kb.
