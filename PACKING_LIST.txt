@@ -39,6 +39,7 @@ scripts/test-kit.sh
 scripts/test-resume-finisher.sh
 skills/career-kb/SKILL.md
 skills/evening-brief/SKILL.md
+skills/hub-watch/SKILL.md
 skills/extraction/SKILL.md
 skills/inbox-watch/SKILL.md
 skills/interview-prep/SKILL.md

@@ -73,7 +73,8 @@ Ten lines that never bend. Each names the gate that enforces it; the owning skil
 - `skills/resume-tailor/SKILL.md` - tailored resume per approved role.
 - `skills/resume-finisher/SKILL.md` - the last 20%: active finishing pass over each tailored resume, gap ledger, daily close via the morning brief.
 - `skills/application-submit/SKILL.md` - submits approved packages: owns the answer bank, fills employer forms in the browser, verifies receipts, stops at anything it cannot answer honestly.
-- `skills/inbox-watch/SKILL.md` - inbox triage inside the two daily briefs, plus immediate flag on interview requests and offers. Receipt verification.
+- `skills/inbox-watch/SKILL.md` - inbox triage inside the two daily briefs, receipt verification. The immediate flag on interview requests and offers is implemented by the hub-watch.
+- `skills/hub-watch/SKILL.md` - the watchdog: every 15 minutes it diffs hub role states and the job-search inbox against watermarks. Approvals and interview requests/offers ping the agent immediately; declines are ledgered silently; everything else stays quiet.
 - `skills/evening-brief/SKILL.md` - the end-of-day brief: what was submitted, what needs the buyer tonight, tomorrow's outlook.
 - `skills/interview-prep/SKILL.md` - prep document when an interview is confirmed, plus the post-interview debrief and outcome log.
 - `skills/update-pack/SKILL.md` - updates the kit's own files from a new release pack, buyer data untouched.
