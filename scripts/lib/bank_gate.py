@@ -729,7 +729,7 @@ def validate_tense(role: dict, edits: list[dict]) -> None:
     base = {ln["line_id"]: ln for ln in role.get("base_lines", [])}
     final: dict[str, str] = {}
     for lid, ln in base.items():
-        if _line_kind(lid) == "experience":
+        if _kb_line_kind(ln) == "experience":
             final[lid] = ln.get("text", "")
     for edit in edits:
         lid = edit.get("line_id")
@@ -845,13 +845,14 @@ def validate_coverage(role: dict, bank: dict, headline: str,
             f"edit: {missing}")
     if not headline:
         raise GateFailure("coverage: a tailored package needs a non-empty headline")
-    kinds = [_line_kind(e["line_id"]) for e in clean_edits]
+    base = {ln["line_id"]: ln for ln in role.get("base_lines", [])}
+    kinds = [_kb_line_kind(base.get(e["line_id"], {})) for e in clean_edits]
     if kinds.count("profile") < 1:
         raise GateFailure("coverage: tailor at least one profile line")
-    exp_edits = [e for e in clean_edits if _line_kind(e["line_id"]) == "experience"]
+    exp_edits = [e for e in clean_edits
+                 if _kb_line_kind(base.get(e["line_id"], {})) == "experience"]
     if len(exp_edits) < 2:
         raise GateFailure("coverage: tailor at least 2 experience lines")
-    base = {ln["line_id"]: ln for ln in role.get("base_lines", [])}
     roles = set()
     for edit in exp_edits:
         line = base.get(edit["line_id"], {})
