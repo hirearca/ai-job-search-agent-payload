@@ -84,19 +84,20 @@ python3 scripts/lib/bank_gate.py review-receipt review.json tailored-resume.html
 python3 scripts/lib/bank_gate.py verify-review review-receipt.json tailored-resume.html tailored-resume.pdf bank.json role.json wording.json
 ```
 
-    The draft proceeds to the mandatory preview only after the receipt verifies: all five artifact hashes must match the current bytes, and every required check must be affirmed true. Any later edit invalidates the review.
+    The draft proceeds to the pre-submission checks only after the receipt verifies: all five artifact hashes must match the current bytes, and every required check must be affirmed true. Any later edit invalidates the review.
     - **SEND BACK**: return the draft to the subagent with each failing line named and the specific correction stated. One repair pass per send-back, at most two send-backs.
+10b. **Final edit and pass** (main agent): after the adversarial review approves, read the rendered tailored PDF start to finish as the hiring manager for THIS role would. Check voice (no third-person slips, no first-person pronouns, consistent tense); flow (no claim duplicated across bullets, every change serving the role's centre of gravity); honesty (spot-check three changed lines against their cited proofs: the text must say only what the proof supports). Fix what you find directly with small surgical edits, then re-run every mechanical gate from step 4 onward and re-verify the review binding: any edit invalidates the earlier review, per step 11. Log every fix in the tailoring receipt. Only then is the package staged or submitted. A tailored resume that goes out with a voice slip or a claim its proof cannot carry is a process failure, not a typo.
 11. **Correction re-gate** (main agent): any fix you make yourself after the send-backs re-runs every mechanical gate from step 4 onward and gets a fresh look at the new exact PDF. Any edit invalidates the earlier review: update the hashes, re-affirm the checks, re-verify. There is no editing after review without re-review.
 12. If nothing in the bank can bind an edit, the tailored resume is the baseline unchanged, and you tell the buyer plainly in chat that no tailoring was possible. Nothing about the tailoring process ever appears on the resume itself.
 
-## The mandatory preview
+## Before any submission
 
-Nothing is ever submitted blind. Before any submission:
+The buyer's approval of the role was the approval of the resume. Before anything goes out:
 
 1. Render the tailored PDF at the `pagesize` in config.json (the installer set it from the buyer's country: Letter for US/CA/MX, A4 everywhere else).
-2. **Look at the actual PDF.** A passing receipt is not a visual review. Check for clipped text, overlapping lines, broken glyphs, and malformed sections before you show it to anyone.
-3. Show the buyer the finished resume with the changes marked against the baseline: what changed, which evidence each change traces to. Use the "Tailored resume ready for your review" message template.
-4. The buyer approves the package ("submit it") or asks for changes. A vague yes does not count for the submission; the yes must be on the staged package they just saw.
+2. **Look at the actual PDF.** A passing receipt is not a visual review. Check for clipped text, overlapping lines, broken glyphs, and malformed sections.
+3. With auto-apply on: submit the application and verify the receipt.
+4. With auto-apply off (the default): stage the finished package with the direct apply link for the buyer to submit themselves.
 5. If the role cannot be submitted cleanly (broken link, account creation required, questions you cannot answer from the profile), do not force it: stage it as "Needs your attention" with the blocker named, whichever mode is on.
 
 ## Package layout
