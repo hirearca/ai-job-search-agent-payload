@@ -6,15 +6,15 @@ em dashes. Replace the {placeholders} with the real details.
 
 ## Role approved, auto-apply on
 
-Done deal. I'm tailoring your resume for the {title} role at {company}.
-I'll show you the finished version before anything goes out.
+Done deal. I'm tailoring your resume for the {title} role at {company},
+then I'll submit it and confirm the receipt.
 
-## Tailored resume ready for your review
+## Tailored resume ready to submit
 
-{title} at {company}: your tailored resume is done. Here's what changed and the
-evidence behind each change: {change_summary}.
+{title} at {company}: your tailored resume is done and ready to go. Here's
+what changed and the evidence behind each change: {change_summary}.
 
-Say "submit it" and I'll file the application. Or tell me what to change first.
+Say "submit it" and I'll file the application.
 
 ## First submission: the one-time questions
 

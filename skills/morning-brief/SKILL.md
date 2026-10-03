@@ -54,8 +54,8 @@ Then present the **role cards**, one per role on the ranked list, highest fit fi
 
 There are two approval gates, and they are not the same yes.
 
-- **Gate one: pursue this role.** Tapping Apply on a card moves the role from New to Up Next and into the application queue. It is never permission to submit anything.
-- **Gate two: submit this application.** Each approved role gets a tailored resume shown to the buyer for package approval; with auto-apply on it is then submitted and receipt-verified, with auto-apply off (the default) the buyer submits the staged package themselves. Only a specific "submit it" counts at gate two, a vague yes does not.
+- **Gate one: pursue this role.** Tapping Apply on a card moves the role from New to Up Next and into the application queue. The buyer's approval of the role IS the approval of the resume: the tailored package is built and staged ready to submit, no second review asked. It is never permission to submit anything.
+- **Gate two: submit this application.** With auto-apply on it is then submitted and receipt-verified; with auto-apply off (the default) the buyer submits the staged package themselves. Only a specific "submit it" counts at gate two, a vague yes does not.
 
 Roles the buyer declines move to Withdrawn and leave the list. Use the message templates in `references/buyer-messages.md` for approval and decline wording.
 

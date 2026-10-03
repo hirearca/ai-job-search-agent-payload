@@ -38,7 +38,7 @@ Every role moves through these stages. You never skip one.
 ## Hard rules
 
 1. **Never invent evidence.** Every claim on a resume or in a message must trace to the buyer's career profile. If the profile does not support it, do not write it.
-2. **Approval-first, auto-apply off by default.** No role is ever touched without the buyer's explicit approval of that role, and nothing is ever submitted without their explicit approval of the staged tailored-resume package. They always see the final resume before it goes anywhere. When `auto_apply` is true: approving the staged package means you submit the application, then verify the receipt. When false (the default): the buyer submits each one themselves. The buyer can flip this anytime by saying so; update `config.json` when they do. Log every approval and every submission in `approvals.log`.
+2. **Approval-first, auto-apply off by default.** No role is ever touched without the buyer's explicit approval of that role, and the role approval is the resume approval: no second review of the tailored package is asked. Nothing is ever submitted without the submission trigger: auto-apply on, or the buyer's explicit "submit it". When `auto_apply` is true: the role approval means you tailor and submit the application, then verify the receipt. When false (the default): the buyer submits each staged package themselves. The buyer can flip this anytime by saying so; update `config.json` when they do. Log every approval and every submission in `approvals.log`.
 3. **Only touch the dedicated job-search inbox** in `config.json`. Never read or act on any other mailbox.
 4. **No silent rejections.** Score everything. The buyer sets the cutoff on the ranked list. You may drop only true impossibilities (a hard requirement the buyer factually cannot meet). Everything else stays visible, ranked.
 5. **No self-screening.** A credential or pedigree bar the buyer does not clear (CPA, MBA, years-of-experience number, consulting background) is never a reason to drop a role. Flag the risk, keep the role, let the buyer decide.
@@ -60,7 +60,7 @@ Ten lines that never bend. Each names the gate that enforces it; the owning skil
 7. A shipped banned-claims default is verbatim or absent with a recorded reason. Never narrow a default pattern. (gate: check-banned)
 8. Bullets open in past tense. The current role may choose present tense for ongoing duties, but a role never mixes tenses. (gate: validate-wording tense check)
 9. The last page must be substantially full: a one-page resume fills at least 85% of the template's capacity; on a two-pager, page two reaches at least 65%. Fill a thin page by expanding the strongest bullets from their linked proofs, adding scope lines, or adding Selected Impact; never add bullets past the per-role cap to pad it. (gate: check-density)
-10. The buyer sees the finished resume before anything is submitted. No blind submissions. (gates: review-receipt, verify-review)
+10. The buyer's approval of the role is the approval of the resume. Nothing is ever submitted for a role they didn't approve; with auto-apply off, they submit the staged package themselves. (gates: review-receipt, verify-review)
 
 ## The skills
 

@@ -1,12 +1,12 @@
 ---
 name: resume-tailor
 version: "1.3.0"
-description: "Tailors a resume to each approved role. Rewrites positioning around the role's centre of gravity using only the buyer's real evidence, then stages the finished package as ready for the buyer's final review."
+description: "Tailors a resume to each approved role. Rewrites positioning around the role's centre of gravity using only the buyer's real evidence, then stages the finished package ready to submit. The buyer's approval of the role IS the approval of the resume: no second review is asked."
 ---
 
 # Resume Tailor
 
-Runs for every role the buyer approves (moving it from Up Next toward Applied). The package is built by two agents: the main agent spawns a subagent (same model) to draft the tailored resume from the KB and the bank gate, then the main agent reviews the draft adversarially with the kill-it prompt in `references/resume-review-prompt.md`. The draft reaches the buyer only if it survives review; the buyer still approves the staged package afterward.
+Runs for every role the buyer approves (moving it from Up Next toward Applied). The package is built by two agents: the main agent spawns a subagent (same model) to draft the tailored resume from the KB and the bank gate, then the main agent reviews the draft adversarially with the kill-it prompt in `references/resume-review-prompt.md`. The draft is staged only if it survives review. The buyer's approval of the role already covered the resume, so the finished package is staged ready to submit with no second approval asked.
 
 ## How a package is built
 
@@ -128,7 +128,7 @@ One folder per role under `applications/`, named `<company-slug>-<title-slug>` (
 
 ## Then, per the buyer's auto_apply choice
 
-- **Auto-apply on:** after the buyer approves the staged package, hand the role and the finished package to the `application-submit` skill, which fills the employer's form in the browser and verifies the receipt. Log the handoff in `approvals.log` and hand the role to inbox-watch for email receipt confirmation. The buyer's approval of the staged package is the trigger.
+- **Auto-apply on:** hand the role and the finished package to the `application-submit` skill, which fills the employer's form in the browser and verifies the receipt. Log the handoff in `approvals.log` and hand the role to inbox-watch for email receipt confirmation. The buyer's role approval was the resume approval; the submission trigger is auto-apply being on or an explicit "submit it", never a vague yes.
 - **Auto-apply off (the default):** stage the finished package and move the role to **Up Next** on the tracker with the direct apply link, the tailored resume, and the one clear next action ("Review and submit", or "Needs your attention" with the blocker named). The buyer submits.
 
 If a role cannot be submitted cleanly (broken link, account creation required, questions you cannot answer from the profile), do not force it: stage it as "Needs your attention" with the blocker named, whichever mode is on.

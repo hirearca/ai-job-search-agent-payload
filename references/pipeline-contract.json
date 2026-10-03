@@ -83,12 +83,12 @@
   ],
   "ready": []
  },
- "execution_stop": "ready (package staged, role moves to Up Next). Submission never happens without the buyer seeing the final tailored resume and saying yes to that package: when auto_apply is true the agent submits after the package approval, when false the buyer submits themselves",
+ "execution_stop": "ready (package staged, role moves to Up Next). The buyer's approval of the role is the approval of the resume. Submission never happens without the submission trigger: when auto_apply is true the agent submits, when false the buyer submits themselves",
  "auto_apply": {
   "default": false,
   "mutable": "the buyer flips it anytime by saying so; stored in config.json",
-  "rule": "no role is ever touched without the buyer's approval of that role; no submission ever happens without the buyer's approval of the staged tailored-resume package",
-  "trigger": "the buyer's explicit approval of the staged package (the tailored resume they just reviewed)"
+  "rule": "no role is ever touched without the buyer's approval of that role; the role approval is the resume approval; no submission ever happens without the submission trigger (auto-apply on, or the buyer's explicit 'submit it')",
+  "trigger": "auto-apply being on, or the buyer's explicit 'submit it' on the staged package"
  },
  "buyer_fit_decisions": [
   "apply",
