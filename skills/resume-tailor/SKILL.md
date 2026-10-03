@@ -101,7 +101,7 @@ The buyer's approval of the role was the approval of the resume. Before anything
 1. Render the tailored PDF at the `pagesize` in config.json (the installer set it from the buyer's country: Letter for US/CA/MX, A4 everywhere else).
 2. **Look at the actual PDF.** A passing receipt is not a visual review. Check for clipped text, overlapping lines, broken glyphs, and malformed sections.
 3. With auto-apply on: submit the application and verify the receipt.
-4. With auto-apply off (the default): stage the finished package for the buyer to submit themselves: attach the tailored PDF in chat and include the direct apply link. "Staged" means the buyer holds the resume in hand, not that a file exists on the agent's machine. A finished resume the buyer never received is not a delivered package.
+4. With auto-apply off (the default): stage the finished package for the buyer to submit themselves: upload the tailored resume to the role's card in the tracker and include the direct apply link there. "Staged" means the buyer can open the resume from the job card, not that a file exists on the agent's machine. A finished resume the buyer cannot reach from the tracker is not a delivered package. Do not drop resume PDFs into chat; buyers work from their cards.
 5. If the role cannot be submitted cleanly (broken link, account creation required, questions you cannot answer from the profile), do not force it: stage it as "Needs your attention" with the blocker named, whichever mode is on.
 
 ## Package layout
