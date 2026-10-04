@@ -2559,15 +2559,16 @@ grep -qi "the submission authorization" "$KIT/skills/application-submit/SKILL.md
 
 # 40. post-submission email handling (dogfood 2026-10-03: buyer ordered
 # "after each submission: check email -> confirm -> mark as read -> file in
-# a clean folder"; pack had named no folders and never said mark read).
-grep -qi "Applications/Confirmed" "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi "Applications/Rejected" "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi "Applications/Other" "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi "mark the message \*\*read\*\*" "$KIT/skills/inbox-watch/SKILL.md" \
+# a clean folder"; pack had named no folder and never said mark read).
+grep -qi "post-submission email sweep" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "file it in the \`Job Search\` folder" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "## Folder rules" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "the \`Job Search\` label" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "Filing an interview request away is a defect" "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi "mark it read, file it in \`Applications/Confirmed\`" "$KIT/skills/application-submit/SKILL.md" \
+  && ! grep -qi "Applications/Confirmed" "$KIT/skills/inbox-watch/SKILL.md" \
+  && ! grep -qi "Applications/Confirmed" "$KIT/skills/application-submit/SKILL.md" \
   && ok "inbox: post-submission mark-read-and-file rule" \
-  || bad "inbox: post-submission mark-read-and-file rule missing"
+  || bad "inbox: post-submission mark-read-and-file rule missing or contradicted"
 
 echo "---"
 echo "$pass passed, $fail failed"

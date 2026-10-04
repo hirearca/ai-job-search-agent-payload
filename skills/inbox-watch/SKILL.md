@@ -49,11 +49,11 @@ File automated messages into their folders silently. Messages needing human judg
 
 ## Folder rules
 
-Every handled message ends up somewhere the buyer can find it. The folders below are Gmail labels inside the **job-search mailbox only**. Create them on the first inbox run if they do not exist. Never create them in the buyer's personal mail.
+Every handled message ends up somewhere the buyer can find it. The folder is the `Job Search` label inside the **job-search mailbox only**. Create it on the first inbox run if it does not exist. Never create it in the buyer's personal mail.
 
-- `Applications/Confirmed` - submission confirmations. When a confirmation matches a role: mark the message **read**, apply the label, archive it out of the inbox. Then link it to the role and flip `receipt.json` to confirmed. A confirmation that matches no known role: still mark read and file, and tell the buyer one line in the next brief ("a confirmation arrived for a role the tracker does not know").
-- `Applications/Rejected` - automatic rejections. Mark read, file silently, mark the role's outcome in the tracker. No buyer action needed; do not editorialize.
-- `Applications/Other` - noise (newsletters, job alerts, marketing). Mark read and file. Never delete a message without the buyer's explicit yes.
+- Submission confirmations: when a confirmation matches a role, mark the message **read**, apply the `Job Search` label, and archive it out of the inbox. Then link it to the role and flip `receipt.json` to confirmed. A confirmation that matches no known role: still mark read and file, and tell the buyer one line in the next brief ("a confirmation arrived for a role the tracker does not know").
+- Automatic rejections: mark read, file in `Job Search` silently, mark the role's outcome in the tracker. No buyer action needed; do not editorialize.
+- Noise (newsletters, job alerts, marketing): mark read and file in `Job Search`. Never delete a message without the buyer's explicit yes.
 - The inbox itself holds only messages that still need human judgment: interview requests, recruiter outreach awaiting a reply, scheduling threads, and anything triage could not classify. Interview requests stay **unread** in the inbox until the buyer confirms the interview. Filing an interview request away is a defect.
 
 Never mark read or file a message triage could not classify: leave it in the inbox and flag it in the next brief. Nothing is dropped quietly.
