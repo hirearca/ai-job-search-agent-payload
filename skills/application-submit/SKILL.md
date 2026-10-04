@@ -74,7 +74,7 @@ One role at a time. Never parallel submissions.
 
 Stop the submission and stage the role as "Needs your attention" with the blocker named, whichever mode is on, when any of these appear:
 
-- A CAPTCHA or bot check.
+- A CAPTCHA or bot check. Never attempt to solve it, not even once: no checkbox clicks, no tile selections, no challenge answers. Automated solves get rejected even when they are correct (Lever's hCaptcha rejected two correct tile solves), and the burned attempts flag the session so the buyer's own takeover fails too. The first appearance of the check is the stop: stage the role as "Needs your attention" with the blocker named, and hand the filled form to the buyer to complete from their own device or a fresh network.
 - An attestation, legal agreement, or background-check consent the buyer has not pre-approved.
 - Any required question with no banked answer and no dossier material to draft from. Ask the buyer in chat, bank the answer, then continue from where it stopped. A question the dossier can answer is drafted, not asked.
 - A required salary field that demands a bare number while the bank holds free text like "negotiable". Never convert "negotiable" into a number; ask the buyer.

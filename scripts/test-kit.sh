@@ -2637,6 +2637,17 @@ grep -qi "log the issue in the kit" "$KIT/skills/application-submit/SKILL.md" \
 
 
 
+# 49. CAPTCHA: never attempt a solve, first appearance is the stop (dogfood
+# 2026-10-04: the EQ Bank hCaptcha burned two automated solves before stopping;
+# the flagged session then made the buyer's own takeover fail too. The pack's
+# stop rule said only "a CAPTCHA or bot check" and never forbade trying).
+grep -qi "Never attempt to solve it, not even once" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "The first appearance of the check is the stop" "$KIT/skills/application-submit/SKILL.md" \
+  && ok "submit: CAPTCHA first appearance is the stop, never attempt a solve" \
+  || bad "submit: no-solve CAPTCHA rule missing from application-submit"
+
+
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
