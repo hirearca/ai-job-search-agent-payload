@@ -2601,6 +2601,7 @@ grep -qi "MUST be installed as a real scheduled job" "$KIT/skills/evening-brief/
 grep -qi "Nothing technical ever reaches the buyer" "$KIT/skills/morning-brief/SKILL.md" \
   && grep -qi "roles as bullet points" "$KIT/skills/morning-brief/SKILL.md" \
   && grep -qi "## KB health" "$KIT/skills/morning-brief/SKILL.md" \
+  && grep -qi "## Example brief" "$KIT/skills/morning-brief/SKILL.md" \
   && ! grep -qi "page cap on" "$KIT/skills/morning-brief/SKILL.md" \
   && ok "brief: short warm bullets, no tech, KB health" \
   || bad "brief: buyer-ordered format missing from morning-brief"

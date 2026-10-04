@@ -66,6 +66,24 @@ Number the bullets (1, 2, 3...) and render two one-tap options using the chat cl
 
 After the roles, give a short read on the buyer's knowledge base: what is solid, what is thin, and the specific things they could provide that would sharpen tomorrow's matches. Frame it as "to keep your matches sharp" and keep it to two or three concrete asks, never vague ones ("a number for the budget you owned", not "more detail"). This is about matching quality, which is separate from the resume gap questions below: those improve the resume, this improves which roles surface. If the knowledge base is in good shape, say so in one warm line and move on.
 
+## Example brief
+
+This is the shape. Short, warm, bullets, nothing technical, KB health before the decision controls:
+
+```
+Morning. 3 new roles worth a look, 2 still waiting on your call.
+
+Inbox was quiet overnight. We only saw part of the market this morning, so a few more roles may surface later.
+
+• Senior FP&A Manager, Fintech Co (Toronto) — Strong fit: you owned the consolidated budget and signed off the forecast at the top. Gap: no SaaS revenue experience.
+• Finance Manager, Retail Co (Mississauga) — Good fit: board-level reporting is your home turf. Gap: 4 days onsite.
+• Controller, Startup Co (Remote) — A stretch: your close leadership maps well, but you've never built the function from zero.
+
+To keep your matches sharp: your profile is solid on FP&A scope but thin on team size and systems. Two quick things that would help: how many analysts reported to you, and which planning tools you owned end to end.
+```
+
+Then the numbered Apply / Decline quick replies. The example is the format contract: deviate from its shape and the brief is wrong.
+
 ## Where decisions live
 
 Three surfaces, one rule each. The chat quick replies and the hub's Approve/Decline buttons are the same action writing to the same state. The tracker is read-only by design: it records decisions but never takes them. The buyer is never asked to decide in two places.
