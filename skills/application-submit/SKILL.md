@@ -81,6 +81,8 @@ Stop the submission and stage the role as "Needs your attention" with the blocke
 - A form that loops, errors repeatedly, or changes its questions mid-flow.
 - The site flags the submission as spam, bot-like, or automated. Stop: do not retry from the same network route, because a flagged route gets flagged again and repeated attempts look worse. Stage the role as "Needs your attention" with the blocker named, and hand the browser to the buyer with the page scrolled so the submit button is in view: the buyer completes the final click from their own network, which is what the anti-spam check wants to see.
 
+When a submission stops, log the issue in the kit's friction log with the role, the blocker, and what was tried, then move to the next application in the queue. One stuck role never blocks the rest: the queue keeps moving and the buyer clears the stuck ones from the brief.
+
 ## Buyer handoffs
 
 Whenever the browser hands back to the buyer (a takeover, a decision, a code, a final click), leave the page scrolled so the control they need is in view: the submit button for a final click, the code field for a verification code, the question for a decision. The buyer should never have to hunt for what you need from them.

@@ -2606,6 +2606,13 @@ grep -qi "Nothing technical ever reaches the buyer" "$KIT/skills/morning-brief/S
   && ok "brief: short warm bullets, no tech, KB health" \
   || bad "brief: buyer-ordered format missing from morning-brief"
 
+# 45. stuck submissions do not block the queue (buyer order 2026-10-04: log it
+# and move to the next application).
+grep -qi "log the issue in the kit" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "One stuck role never blocks the rest" "$KIT/skills/application-submit/SKILL.md" \
+  && ok "submit: stuck role logged, queue moves on" \
+  || bad "submit: log-and-move-on rule missing from application-submit"
+
 
 
 echo "---"
