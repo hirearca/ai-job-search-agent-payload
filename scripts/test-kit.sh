@@ -2563,11 +2563,11 @@ grep -qi "the submission authorization" "$KIT/skills/application-submit/SKILL.md
 # in newsletters or spam and don't only check for unread stuff"; pack had
 # named no folder and never said mark read).
 grep -qi "post-submission email sweep" "$KIT/skills/application-submit/SKILL.md" \
-  && grep -qi "file it in the \`Job Search\` folder" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "file it in the buyer's \`Ai Job Search\` folder" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "Search ALL folders, not just the inbox" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "Never filter to unread only" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "## Folder rules" "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi "the \`Job Search\` label" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "the \`Ai Job Search\` label" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "Filing an interview request away is a defect" "$KIT/skills/inbox-watch/SKILL.md" \
   && ! grep -qi "Applications/Confirmed" "$KIT/skills/inbox-watch/SKILL.md" \
   && ! grep -qi "Applications/Confirmed" "$KIT/skills/application-submit/SKILL.md" \
