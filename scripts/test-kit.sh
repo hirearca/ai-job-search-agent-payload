@@ -2613,6 +2613,21 @@ grep -qi "## Step 8: New roles enter the hub" "$KIT/skills/job-sourcing/SKILL.md
   && ok "sourcing: hub adds run in the scan, brief or no brief" \
   || bad "sourcing: hub-add step missing from job-sourcing"
 
+# 47. watchdog work-free-day silence is a buyer setting, not a hard skip
+# (buyer order 2026-10-04: Sunday exceptions off).
+grep -qi "stays silent unless the buyer has opted into full coverage" "$KIT/skills/hub-watch/SKILL.md" \
+  && ! grep -qi "Sundays: no runs at all" "$KIT/skills/hub-watch/SKILL.md" \
+  && ok "watch: work-free-day silence is opt-out, not a hard skip" \
+  || bad "watch: work-free-day rule missing from hub-watch"
+
+# 48. work-free days gate messages, never the work itself (buyer order 2026-10-04:
+# "work can be done").
+grep -qi "On the buyer's work-free days this brief is not delivered" "$KIT/skills/morning-brief/SKILL.md" \
+  && grep -qi "work can be done, only user-facing messages are gated" "$KIT/skills/morning-brief/SKILL.md" \
+  && grep -qi "the sweeps still run" "$KIT/skills/inbox-watch/SKILL.md" \
+  && ok "pack: work-free days gate messages, never work" \
+  || bad "pack: work-free-day work principle missing"
+
 # 45. stuck submissions do not block the queue (buyer order 2026-10-04: log it
 # and move to the next application).
 grep -qi "log the issue in the kit" "$KIT/skills/application-submit/SKILL.md" \

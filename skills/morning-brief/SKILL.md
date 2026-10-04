@@ -8,6 +8,8 @@ description: "The daily morning brief. Delivers the ranked role list as short bu
 
 Run every morning after the sourcing scan. This is the buyer's main daily touchpoint. Keep it to about 20 minutes of their time. Voice follows `references/buyer-voice.md`: plain words, no system internals.
 
+On the buyer's work-free days this brief is not delivered. The scan still runs; work can be done, only user-facing messages are gated.
+
 ## Rebuild the tracker first
 
 Before the brief, regenerate the tracker: `python3 scripts/build-tracker.py`. It reads `config.json`, `applications/`, and `approvals.log`, and writes `tracker.json` + `tracker.html`. Never hand-edit the tracker; it is generated. The brief links the tracker; chat is where decisions happen.

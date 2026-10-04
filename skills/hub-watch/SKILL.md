@@ -10,8 +10,9 @@ The buyer decides in the hub (Approve/Decline), not in chat. Without this watch,
 
 ## Cadence
 
-- Every 15 minutes, 07:00-23:00 in the buyer's timezone, Monday-Saturday.
-- Sundays: no runs at all. Overnight (23:00-07:00): no runs. The next active run diffs against the last watermark, so nothing is lost: weekend and night decisions get picked up, just never announced off-hours.
+- Every 15 minutes, 07:00-23:00 in the buyer's timezone.
+- Work-free days (Sundays by default): the watch still runs, but stays silent unless the buyer has opted into full coverage. Silent means no user-facing messages; the next run diffs against the last watermark, so nothing is lost and nothing is announced off-hours.
+- Overnight (23:00-07:00): no runs. A decision at 2am gets picked up at the 7am run, never announced off-hours.
 - The watch never submits anything and never changes a role's state. It only notices.
 
 ## Watermark
@@ -52,7 +53,7 @@ The inbox is a stream, not a state machine. The watchdog turns it into state wit
 
 ### Silence rules
 
-- Same quiet hours as the hub watch. An interview request at 2am pings at the 7am run. Sundays stay silent per the buyer's standing rule.
+- Same quiet hours as the hub watch. An interview request at 2am pings at the 7am run. Work-free days follow the same silence rule as the hub watch unless the buyer opted into full coverage.
 
 ## Scope note
 

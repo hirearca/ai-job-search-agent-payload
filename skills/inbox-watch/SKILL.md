@@ -14,10 +14,15 @@ touch any other mailbox. Voice follows `references/buyer-voice.md`.
 - **Twice daily, inside the briefs.** The morning brief triages
   everything overnight; the evening brief triages everything since
   morning. Those two sweeps are the scheduled work.
+- **Work-free days:** the sweeps still run. Filing, receipt updates, and
+  rejection logging all happen; only user-facing messages follow the
+  buyer's coverage setting (silent by default, immediate if they opted
+  into full coverage).
 - **Immediate interrupt, any time:** an interview request or an offer.
   The moment one arrives, flag it to the buyer with who, what role,
   what they are asking for, and a drafted reply for their yes. Do not
-  wait for the next brief.
+  wait for the next brief. On work-free days this follows the buyer's
+  coverage setting.
 
 ## Account and reply rules
 
