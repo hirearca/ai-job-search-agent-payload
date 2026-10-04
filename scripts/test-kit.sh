@@ -2585,7 +2585,11 @@ grep -qi "character limit first" "$KIT/skills/application-submit/SKILL.md" \
 
 # 42. scan schedule must be a real scheduled job (dogfood 2026-10-04: the pack
 # described a morning pass for weeks but no cron was ever installed).
-grep -qi "MUST be installed as a real scheduled job" "$KIT/skills/job-sourcing/SKILL.md"   && grep -qi "A scan schedule that lives only in this skill is a defect" "$KIT/skills/job-sourcing/SKILL.md"   && ok "sourcing: scan schedule is a scheduled job, not documentation"   || bad "sourcing: scheduled-job requirement missing from job-sourcing"
+grep -qi "MUST be installed as a real scheduled job" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "A scan schedule that lives only in this skill is a defect" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "top-up passes run every 3 hours with a 6-hour window" "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "sourcing: scan schedule is a scheduled job, not documentation" \
+  || bad "sourcing: scheduled-job requirement missing from job-sourcing"
 
 
 
