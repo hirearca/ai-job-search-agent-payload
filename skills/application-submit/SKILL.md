@@ -6,7 +6,7 @@ description: "Submits approved application packages to employers. Owns the answe
 
 # Application Submit
 
-Runs only when the buyer has auto-apply ON and has approved the role (the role approval is the resume approval: no second package approval is asked). Takes the finished package from resume-tailor and turns it into a real submission, or stops cleanly at the first thing it cannot do honestly.
+Runs when the buyer has approved the role. The role approval is the resume approval AND the submission authorization: no second approval of any kind is asked. Takes the finished package from resume-tailor and turns it into a real submission, or stops cleanly at the first thing it cannot do honestly.
 
 ## The answer bank
 
@@ -86,7 +86,7 @@ A submission counts when there is proof: a confirmation page, a confirmation num
 
 ## What this skill never does
 
-- Never submits without the submission trigger: auto-apply being on, or the buyer's explicit "submit it".
+- Never submits without role approval. The approval of the card is the submission authorization.
 - Never answers a legal or eligibility question from inference. Work authorization, sponsorship, criminal history, and anything like them come from the bank or the buyer, in the moment.
 - Never creates accounts, never pays, never publishes. Blocked actions stay blocked.
 - Never submits the same role twice. Check `approvals.log` before every submission.

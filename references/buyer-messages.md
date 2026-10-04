@@ -4,17 +4,17 @@ Canonical message templates in buyer voice. Every skill uses these instead
 of inventing wording. Plain words, 1-3 lines each, no system internals, no
 em dashes. Replace the {placeholders} with the real details.
 
-## Role approved, auto-apply on
+## Role approved
 
 Done deal. I'm tailoring your resume for the {title} role at {company},
 then I'll submit it and confirm the receipt.
 
-## Tailored resume ready to submit
+## Tailored resume ready
 
-{title} at {company}: your tailored resume is ready on the job card. Here's
+{title} at {company}: your tailored resume is on the job card. Here's
 what changed and the evidence behind each change: {change_summary}.
 
-Say "submit it" and I'll file the application.
+I'm filing the application now and I'll confirm the receipt.
 
 ## First submission: the one-time questions
 
@@ -28,14 +28,9 @@ say otherwise).
 
 Most are prefilled from what you've already told me; just confirm or correct.
 
-Your tailored resume for {title} at {company} is ready on the job card. {n} lines changed,
-each one tracing to your evidence. Say "submit it" and I apply, or tell
-me what to change.
-
-## Role approved, auto-apply off
-
-Done. Your tailored resume for {title} at {company} is ready on the job
-card. Say the word and I submit, or open the card and submit it yourself.
+Your tailored resume for {title} at {company} is on the job card. {n} lines changed,
+each one tracing to your evidence. I'm filing the application now, or tell
+me what to change first.
 
 ## Role declined
 
@@ -80,12 +75,6 @@ I've logged it; the rest of your pipeline is untouched.
 
 {N} roles are still waiting on your call. The oldest is {title} at {company},
 from {date}. Want to clear them now, or hand the decisions to me?
-
-## Stalled approval nudge (watchdog, once per approval)
-
-Heads up: {title} at {company} has been approved for over an hour and isn't
-applied to yet. Say "submit it" and I'll file it, or open the card and apply
-yourself.
 
 ## Thank-you draft (for buyer approval, after an interview)
 

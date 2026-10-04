@@ -4,8 +4,8 @@
   "fields": {
     "auto_apply": {
       "default": false,
-      "note": "Default off. Approval of a role authorizes tailoring only; submission needs auto-apply on or the buyer's explicit 'submit it'",
-      "required": true,
+      "note": "Retired 2026-10-03: approval of the role is the resume approval and the submission authorization; this setting no longer gates anything",
+      "required": false,
       "type": "boolean"
     },
     "banned_employers": {

@@ -273,9 +273,9 @@ grep -q "APPROVED role=syn-1" "$T/job-search-kit/approvals.log" \
   && grep -q "SUBMITTED role=syn-1" "$T/job-search-kit/approvals.log" \
   && ok "auto-apply: approval logged, package approval logged, submission follows" || bad "approvals.log"
 
-# 9. Contract is valid JSON and names the auto-apply rule (default off).
-python3 -c "import json; c=json.load(open('$KIT/references/pipeline-contract.json')); assert c['auto_apply']['default'] is False; assert 'apply' in c['conditional_external_actions']" \
-  && ok "contract: auto-apply rule present, default off" || bad "contract"
+# 9. Contract is valid JSON and names the approval-is-submit rule (auto-apply retired 2026-10-03).
+python3 -c "import json; c=json.load(open('$KIT/references/pipeline-contract.json')); assert 'retired' in c['auto_apply']['status']; assert c['auto_apply']['trigger'] == \"the buyer's approval of the role\"; assert 'apply' in c['conditional_external_actions']" \
+  && ok "contract: approval-is-submit rule present, auto-apply retired" || bad "contract"
 python3 - "$KIT/references/pipeline-contract.json" <<'PYEOF' \
   && ok "contract: one buyer pipeline (New, Up Next, Applied, Interviewing, Decision)" || bad "contract pipeline"
 import json, sys
@@ -2543,16 +2543,19 @@ grep -qi "truncated in transit" "$KIT/references/hub-design.md" \
   && ok "hub: attachresume names the base64 truncation rule and chunked-upload path" \
   || bad "hub: attachresume truncation/chunked rule missing"
 
-# 39. hub-watch nudges stalled approvals once after an hour (dogfood
-# 2026-10-03: buyer asked for a nudge when an approved role sits resume-ready
-# but unapplied for longer than an hour).
-grep -qi "Stalled approvals" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi "hub-nudge-state.json" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi "more than 60 minutes" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi "Never nudge twice" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi "Stalled approval nudge" "$KIT/references/buyer-messages.md" \
-  && ok "hub-watch: stalled approvals get one nudge after an hour" \
-  || bad "hub-watch: stalled-approval nudge rule missing"
+# 39. approval of the card is the submission authorization (dogfood 2026-10-03:
+# buyer ruled that approving the role IS the submit; no separate "submit it",
+# no stalled-approval nudge).
+grep -qi "the submission authorization" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "Never submits without role approval" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "approval of the card is the submission authorization" "$KIT/skills/resume-tailor/SKILL.md" \
+  && grep -qi "Approval of the card is the submission authorization" "$KIT/skills/hub-watch/SKILL.md" \
+  && ! grep -qi "Stalled approvals" "$KIT/skills/hub-watch/SKILL.md" \
+  && ! grep -qi "Stalled approval nudge" "$KIT/references/buyer-messages.md" \
+  && grep -qi "## Role approved$" "$KIT/references/buyer-messages.md" \
+  && ! grep -qi "auto-apply off" "$KIT/references/buyer-messages.md" \
+  && ok "pack: approval of the card is the submission authorization" \
+  || bad "pack: approval-is-submit rule missing or stale nudge remains"
 
 echo "---"
 echo "$pass passed, $fail failed"

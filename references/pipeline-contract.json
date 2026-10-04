@@ -86,10 +86,9 @@
  },
  "execution_stop": "ready (package staged, role moves to Up Next). The buyer's approval of the role is the approval of the resume. Submission never happens without the submission trigger: when auto_apply is true the agent submits, when false the buyer submits themselves",
  "auto_apply": {
-  "default": false,
-  "mutable": "the buyer flips it anytime by saying so; stored in config.json",
-  "rule": "no role is ever touched without the buyer's approval of that role; the role approval is the resume approval; no submission ever happens without the submission trigger (auto-apply on, or the buyer's explicit 'submit it')",
-  "trigger": "auto-apply being on, or the buyer's explicit 'submit it'"
+  "status": "retired 2026-10-03: the buyer's approval of the role is the resume approval and the submission authorization; no separate submit step exists, so this setting no longer gates anything",
+  "rule": "no role is ever touched without the buyer's approval of that role; the role approval is the resume approval and the submission authorization; every submission is logged in approvals.log",
+  "trigger": "the buyer's approval of the role"
  },
  "buyer_fit_decisions": [
   "apply",

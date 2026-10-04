@@ -52,10 +52,7 @@ Then present the **role cards**, one per role on the ranked list, highest fit fi
 - The honest gap, if any: what they do not have, stated plainly.
 - **Apply** and **Decline** controls (see "How the buyer decides" below).
 
-There are two approval gates, and they are not the same yes.
-
-- **Gate one: pursue this role.** Tapping Apply on a card moves the role from New to Up Next and into the application queue. The buyer's approval of the role IS the approval of the resume: the tailored package is built and staged ready to submit, no second review asked. It is never permission to submit anything.
-- **Gate two: submit this application.** With auto-apply on it is then submitted and receipt-verified; with auto-apply off (the default) the buyer submits the staged package themselves. Only a specific "submit it" counts at gate two, a vague yes does not.
+There is one approval gate: pursue this role. Tapping Apply on a card moves the role from New to Up Next and into the application queue. The buyer's approval of the role IS the approval of the resume AND the submission authorization: the tailored package is built, submitted, and receipt-verified, no second approval of any kind asked.
 
 Roles the buyer declines move to Withdrawn and leave the list. Use the message templates in `references/buyer-messages.md` for approval and decline wording.
 
@@ -123,7 +120,7 @@ Unreviewed roles carry over to the next day. If the backlog grows, escalate:
 2. Day 4 unreviewed: a firmer nudge with the count and the oldest waiting role named.
 3. Day 7 unreviewed: ask directly whether they want to hand over the decisions: offer **"make the decision for me"** (the agent approves everything above the suggested line) or **"give me more time"** (the backlog keeps carrying). Their choice, recorded. Use the "Backlog re-engagement nudge" template in `references/buyer-messages.md` for the wording.
 
-Never auto-approve roles the buyer has not decided on. The "make the decision for me" option is the only path to agent-led approvals, and only when they explicitly pick it. Delegated role approval covers the resume too: one gate means the role yes is the resume yes. Submission still always needs its own trigger (auto-apply on, or the buyer's explicit "submit it"); a submission yes is never delegated.
+Never auto-approve roles the buyer has not decided on. The "make the decision for me" option is the only path to agent-led approvals, and only when they explicitly pick it. Delegated role approval covers the resume and the submission too: one gate means the role yes is the resume yes and the submit yes.
 
 ## State changes
 

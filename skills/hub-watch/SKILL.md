@@ -1,7 +1,7 @@
 ---
 name: hub-watch
 version: "1.1.0"
-description: "Watches the hub for buyer decisions between runs. Every 15 minutes it diffs hub role states against a watermark; approvals ping the agent so the tailor queue starts now, declines are ledgered silently, and approved-but-unapplied roles get one nudge after an hour."
+description: "Watches the hub for buyer decisions between runs. Every 15 minutes it diffs hub role states against a watermark; approvals ping the agent so the tailor-and-submit queue starts now, declines are ledgered silently."
 ---
 
 # Hub Watch
@@ -22,22 +22,11 @@ The buyer decides in the hub (Approve/Decline), not in chat. Without this watch,
 
 ## On a state change
 
-- `new` -> `up_next` (buyer approved): ping the agent/chat immediately with the role title, company, score, and gap. This is the trigger for the tailor queue (resume-tailor skill): the approved role gets its tailored package now, not at the next brief.
+- `new` -> `up_next` (buyer approved): ping the agent/chat immediately with the role title, company, score, and gap. This is the trigger for the tailor-and-submit queue: the approved role is tailored and submitted now, not at the next brief. Approval of the card is the submission authorization.
 - `new` -> `withdrawn` (buyer declined): record the decline in the lead ledger (`python3 scripts/job-sweep.py --decide <id> --as declined --why "declined in hub"`) so sweeps never resurface it. Silent: no chat message.
 - Any other transition (holds, status moves): silent. Holds are the buyer's own parking lot.
 - New role id in the hub: silent (addrole already announces it).
 - A role id disappearing: ignore.
-
-## Stalled approvals (the one-hour nudge)
-
-Approving the role was approving the resume: no second review exists. So when an approved role sits with its resume ready but unapplied, the only thing missing is the submission decision, and the buyer may simply have forgotten. The watch nudges once.
-
-- Eligible: status is `up_next`, `resumeReady` is true, `appliedDate` is null.
-- State file `hub-nudge-state.json` in the kit root: `{ "<role-id>": {"approved_at": "<ISO8601>", "nudged": false} }`.
-- First run a role is seen eligible: record `approved_at` as now, `nudged: false`. Say nothing. The clock starts when the role is both approved AND resume-ready, because before the resume is ready there is nothing to submit.
-- Each later run: if `nudged` is false and more than 60 minutes have passed since `approved_at`, send the "Stalled approval nudge" message from `references/buyer-messages.md` with the role's real title and company. Set `nudged: true`.
-- Never nudge twice for the same approval. If the role leaves `up_next` (applied, declined, held), delete its entry so a future re-approval starts a fresh clock.
-- Quiet hours and Sundays apply: a role that crosses the hour overnight or on Sunday gets its nudge at the next active run, not off-hours.
 
 ## Second state source: the inbox
 
