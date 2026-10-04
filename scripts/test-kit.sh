@@ -2559,9 +2559,13 @@ grep -qi "the submission authorization" "$KIT/skills/application-submit/SKILL.md
 
 # 40. post-submission email handling (dogfood 2026-10-03: buyer ordered
 # "after each submission: check email -> confirm -> mark as read -> file in
-# a clean folder"; pack had named no folder and never said mark read).
+# a clean folder", then "check all folders please -> sometimes they get filed
+# in newsletters or spam and don't only check for unread stuff"; pack had
+# named no folder and never said mark read).
 grep -qi "post-submission email sweep" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "file it in the \`Job Search\` folder" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "Search ALL folders, not just the inbox" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "Never filter to unread only" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "## Folder rules" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "the \`Job Search\` label" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "Filing an interview request away is a defect" "$KIT/skills/inbox-watch/SKILL.md" \
