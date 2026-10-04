@@ -32,7 +32,7 @@ The sweep already runs every title through `scripts/lib/title_domain.py` against
 
 **The LinkedIn page cap.** LinkedIn's guest endpoint returns at most 10 pages per query per location. When a query hits the cap, coverage for that query is partial. Never silently accept partial coverage: record which queries capped in the sweep report, carry each capped query's pagination cursor in `sweeps/pagination-cursors.json`, and resume from the cursor on the next pass.
 
-**Multi-pass schedule.** The morning pass uses the full 24-hour window and feeds the morning brief; it is the only pass the buyer is told about. Shorter top-up passes run every 3 hours with a 6-hour window, so consecutive passes overlap and no role slips through the cracks; the cap rarely binds on a short window. Top-up passes stay silent unless a role scores `apply` or `close_match`, in which case it goes into the next brief, never as an interruption. Adzuna runs on the morning pass only, to protect the monthly budget. These passes are worthless as documentation: the morning pass MUST be installed as a real scheduled job (daily, early enough that the brief lands on time: brief time minus the measured p95 scan total minus 30 minutes buffer), and the top-up passes as scheduled jobs too. A scan schedule that lives only in this skill is a defect. On the buyer's work-free days the scan still runs but stays silent: no brief, no user-facing message.
+**Multi-pass schedule.** The morning pass uses the full 24-hour window and feeds the morning brief; it is the only pass the buyer is told about. Shorter top-up passes run every 3 hours with a 6-hour window, so consecutive passes overlap and no role slips through the cracks; the cap rarely binds on a short window. Top-up passes stay silent unless a role scores `apply` or `close_match`, in which case it goes into the next brief, never as an interruption. Adzuna runs on the morning pass only, to protect the monthly budget. These passes are worthless as documentation: the morning pass MUST be installed as a real scheduled job (daily, early enough that the brief lands on time: brief time minus the measured p95 scan total minus 30 minutes buffer), and the top-up passes as scheduled jobs too. A scan schedule that lives only in this skill is a defect. On the buyer's work-free days the scan still runs but stays silent: no brief, no user-facing message. Default clock times the installer uses, in the buyer's timezone: morning pass daily at 5:30 AM; top-up passes every 3 hours, so 8:30 AM, 11:30 AM, 2:30 PM, 5:30 PM, 8:30 PM, 11:30 PM, 2:30 AM, and 5:30 AM. When the buyer asks what time the scan runs, answer with these exact times: the full morning scan runs at 5:30 AM and the shorter top-up scans run every 3 hours through the day. Never answer "it varies" or name a mechanism instead of the times.
 
 ## Step 2: Capture (full JDs)
 
@@ -156,6 +156,12 @@ Everything with a judgment boundary resolves in the buyer's favor. Answer agains
 Present **one ranked list**, highest score first, with a **suggested cutoff line** drawn where the verdicts shift from worth-applying to not. The buyer moves the line. They tap Apply on what is above it, Decline on what they do not want, one tap per card.
 
 Write the ranked list to `ranked-list-<stamp>.json` in the kit folder: one entry per role with its score, verdict, cutoff position, and canonical fields. The morning brief reads this file; it is the only handoff between the two skills. If the file is missing, the brief stops and says so; the list is never rebuilt from memory.
+
+## Step 8: New roles enter the hub
+
+Right after the ranked list is written, every role on it that is not already in the hub goes in through the hub's `addrole` action, in ranked order, with the full canonical role object. Check the count when you are done: hub roles added this scan equals new ranked entries. A scan that ends with ranked roles missing from the hub is an incomplete run. Never add a role by editing the artifact directly. Chat is where decisions happen; the hub is where they live.
+
+This step runs whether or not a brief follows. On the buyer's work-free days the brief stays silent, but the hub still updates: the silence covers user-facing messages, never the system of record.
 
 ## Resolve the apply link (brief time only)
 
