@@ -2606,6 +2606,13 @@ grep -qi "Nothing technical ever reaches the buyer" "$KIT/skills/morning-brief/S
   && ok "brief: short warm bullets, no tech, KB health" \
   || bad "brief: buyer-ordered format missing from morning-brief"
 
+# 46. hub adds happen in the scan, brief or no brief (buyer order 2026-10-04).
+grep -qi "## Step 8: New roles enter the hub" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "whether or not a brief follows" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "never the system of record" "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "sourcing: hub adds run in the scan, brief or no brief" \
+  || bad "sourcing: hub-add step missing from job-sourcing"
+
 # 45. stuck submissions do not block the queue (buyer order 2026-10-04: log it
 # and move to the next application).
 grep -qi "log the issue in the kit" "$KIT/skills/application-submit/SKILL.md" \

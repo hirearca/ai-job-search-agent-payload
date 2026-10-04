@@ -88,9 +88,9 @@ Then the numbered Apply / Decline quick replies. The example is the format contr
 
 Three surfaces, one rule each. The chat quick replies and the hub's Approve/Decline buttons are the same action writing to the same state. The tracker is read-only by design: it records decisions but never takes them. The buyer is never asked to decide in two places.
 
-## New roles enter the hub through addrole
+## New roles enter the hub in the scan
 
-After the ranked list is written, every role on it that is not already in the hub goes in through the hub's `addrole` action, in ranked order, with the full canonical role object. Check the count when you are done: hub roles added this scan equals new ranked entries. A scan that ends with ranked roles missing from the hub is an incomplete run. Never add a role by editing the artifact directly, and never skip the add because the chat bullets already went out. Chat is where decisions happen; the hub is where they live.
+The scan adds every new ranked role to the hub through `addrole` right after writing the ranked list, whether or not this brief runs. This brief does not add roles; it verifies the count instead: hub roles added this scan equals new ranked entries. Chat is where decisions happen; the hub is where they live.
 
 ## The apply link on each card
 
