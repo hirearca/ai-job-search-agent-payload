@@ -2646,6 +2646,15 @@ grep -qi "Never attempt to solve it, not even once" "$KIT/skills/application-sub
   && ok "submit: CAPTCHA first appearance is the stop, never attempt a solve" \
   || bad "submit: no-solve CAPTCHA rule missing from application-submit"
 
+# 50. Upload approval grant is per site, not global (dogfood 2026-10-04: the
+# buyer always-allowed EQ Bank's upload and still got prompted on the next
+# site; the pack promised "the prompts stop", but the grant is scoped per
+# site/platform).
+grep -qi "the grant is per site, not global" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "the first upload on each new site or platform asks again" "$KIT/skills/application-submit/SKILL.md" \
+  && ok "submit: upload approval grant is per site, buyer warned" \
+  || bad "submit: per-site upload grant warning missing from application-submit"
+
 
 
 echo "---"
