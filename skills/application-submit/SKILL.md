@@ -63,6 +63,7 @@ One role at a time. Never parallel submissions.
 1. Open the direct employer application link from the package (never the aggregator redirect). If the link is dead, stage the role as "Needs your attention" with the blocker named and stop.
 2. Fill personal info from config.json and the answer bank. Download the tailored resume from the role's card in the tracker and upload it to the application.
 3. Answer the standard questions from the bank. Voluntary disclosures get the banked decline answers.
+3b. Answer open-ended questions from the dossier, not from the buyer. When the form asks "why this role", "why this company", "describe your responsibilities", or anything like them, the agent drafts the answer from the buyer's career dossier and knowledge base: every claim proof-bound, banned claims respected, short (two to four sentences), in the buyer's voice. Never invent material the dossier does not support. Only ask the buyer when the dossier genuinely has no material for the question; a question the dossier can answer is never a stop.
 4. If the form requires an account before it accepts the application, create one: use the buyer's job-search email from config.json, and get the password from the secrets file (`python3 scripts/lib/kit_secrets.py get-or-create <kit-dir> <employer-domain>` reuses the stored password for that employer or generates and stores a new one). The typed password goes straight into the form, never into chat or logs. Tell the buyer afterward: which employer, which email, and that the password is stored in their kit's secrets file and retrievable on request. Accounts are only ever created inside an approved submission, never unprompted. If signup hits a CAPTCHA, email-verification loop, or anything beyond email plus password, stop and stage the role as "Needs your attention" with the blocker named.
 4. Write a short cover note only if the form requires one; otherwise skip it. Never invent a cover letter.
 5. Submit. Capture the confirmation: confirmation page text or a confirmation number. Write it to the role's `receipt.json`. If the form gives no confirmation at all, only a submitted timestamp, write the timestamp and mark the role `receipt-pending`: a bare timestamp is not proof, and inbox-watch will confirm it from the employer's email or tell the buyer it never landed.
@@ -74,7 +75,7 @@ Stop the submission and stage the role as "Needs your attention" with the blocke
 
 - A CAPTCHA or bot check.
 - An attestation, legal agreement, or background-check consent the buyer has not pre-approved.
-- Any required question with no banked answer. Ask the buyer in chat, bank the answer, then continue from where it stopped.
+- Any required question with no banked answer and no dossier material to draft from. Ask the buyer in chat, bank the answer, then continue from where it stopped. A question the dossier can answer is drafted, not asked.
 - A required salary field that demands a bare number while the bank holds free text like "negotiable". Never convert "negotiable" into a number; ask the buyer.
 - A form that loops, errors repeatedly, or changes its questions mid-flow.
 
