@@ -2574,6 +2574,16 @@ grep -qi "post-submission email sweep" "$KIT/skills/application-submit/SKILL.md"
   && ok "inbox: post-submission mark-read-and-file rule" \
   || bad "inbox: post-submission mark-read-and-file rule missing or contradicted"
 
+# 41. first-run submission lessons (dogfood 2026-10-03: three live submissions).
+grep -qi "under 200 characters" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "verify every pre-populated value" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "follow its sign-in or migration flow instead of creating a duplicate" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "Verification codes for these flows land in spam" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "look it up through the country" "$KIT/skills/application-submit/SKILL.md" \
+  && ok "submit: first-run lessons (char limits, pre-fills, migration, spam codes, postal lookup)" \
+  || bad "submit: first-run lesson missing from application-submit"
+
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
