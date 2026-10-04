@@ -26,7 +26,7 @@ The buyer decides in the hub (Approve/Decline), not in chat. Without this watch,
 - `new` -> `up_next` (buyer approved): ping the agent/chat immediately with the role title, company, score, and gap. This is the trigger for the tailor-and-submit queue: the approved role is tailored and submitted now, not at the next brief. Approval of the card is the submission authorization.
 - `new` -> `withdrawn` (buyer declined): record the decline in the lead ledger (`python3 scripts/job-sweep.py --decide <id> --as declined --why "declined in hub"`) so sweeps never resurface it. Silent: no chat message.
 - Any other transition (holds, status moves): silent. Holds are the buyer's own parking lot.
-- New role id in the hub: silent (addrole already announces it).
+- New role id in the hub: silent (addrole already announces it), EXCEPT a new id appearing already in `up_next`: that is an approval the watch missed between runs, so fire the same approval ping as `new` -> `up_next`. (Race: the buyer can approve within seconds of a role being added, before any run ever saw it as `new`.)
 - A role id disappearing: ignore.
 
 ## Second state source: the inbox
