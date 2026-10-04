@@ -2596,6 +2596,15 @@ grep -qi "MUST be installed as a real scheduled job" "$KIT/skills/evening-brief/
   && ok "brief: evening brief is a scheduled job, not documentation" \
   || bad "brief: scheduled-job requirement missing from evening-brief"
 
+# 44. morning brief format (buyer order 2026-10-04: short and warm, bullets not
+# cards, nothing technical, KB health section).
+grep -qi "Nothing technical ever reaches the buyer" "$KIT/skills/morning-brief/SKILL.md" \
+  && grep -qi "roles as bullet points" "$KIT/skills/morning-brief/SKILL.md" \
+  && grep -qi "## KB health" "$KIT/skills/morning-brief/SKILL.md" \
+  && ! grep -qi "page cap on" "$KIT/skills/morning-brief/SKILL.md" \
+  && ok "brief: short warm bullets, no tech, KB health" \
+  || bad "brief: buyer-ordered format missing from morning-brief"
+
 
 
 echo "---"

@@ -1,7 +1,7 @@
 ---
 name: morning-brief
 version: "1.6.0"
-description: "The daily morning brief. Delivers the ranked role list as role cards with one-tap Apply/Decline, collects the buyer's decisions, escalates backlogs, and moves approved roles into the application queue."
+description: "The daily morning brief. Delivers the ranked role list as short bullets with one-tap Apply/Decline, collects the buyer's decisions, escalates backlogs, and moves approved roles into the application queue."
 ---
 
 # Morning Brief
@@ -14,22 +14,23 @@ Before the brief, regenerate the tracker: `python3 scripts/build-tracker.py`. It
 
 ## The brief
 
-**The brief lives in this chat.** It is delivered here as chat messages with role cards, never as a web page, never as a file. The only artifact you build is the hub, per the strategy skill.
+**The brief lives in this chat.** It is delivered here as chat messages, never as a web page, never as a file. The only artifact you build is the hub, per the strategy skill.
 
-If `paused` is true in `config.json`, the search is paused: skip the sourcing scan and the role cards, say so in one line ("Your search is paused. Interviews and applications already in motion continue."), and run only the overnight inbox report below.
+Short and warm. This is a morning note from someone who knows their search, not a system report. Nothing technical ever reaches the buyer: no source names, no page caps, no file names, no machinery. If a source only gave a partial picture, say so in plain words ("we only saw part of the market this morning, a few more roles may surface in the next pass") and never omit that honesty.
 
-Open with a short motivational note, then the facts:
+If `paused` is true in `config.json`, the search is paused: skip the sourcing scan and the roles, say so in one line ("Your search is paused. Interviews and applications already in motion continue."), and run only the overnight inbox report below.
 
-- How many new roles were found in the last 24 hours.
-- How many carried over from prior days still awaiting a decision.
-- Coverage: which sources ran the full window and which were capped. Name it plainly every morning ("Adzuna: full 24h. LinkedIn: partial, page cap on 9 of 10 queries."). Never omit this line when a source was capped.
+Open with a short warm note, then the facts in plain words:
+
+- How many new roles were found overnight.
+- How many are still waiting on their call from before.
 - A link to the hub.
 
 Read the ranked list from `ranked-list-<stamp>.json`, the file job-sourcing wrote. While the brief builds, the same self-check from job-sourcing applies: verify progress every 10 minutes, silent unless something breaks.
 
 ### Overnight inbox
 
-Before the role cards, report the inbox-watch triage of everything
+Before the roles, report the inbox-watch triage of everything
 that arrived overnight (Inbox and Sent), in this order:
 
 1. **Interview invites** first, each with who, what role, what they
@@ -42,15 +43,16 @@ that arrived overnight (Inbox and Sent), in this order:
 
 If the inbox was quiet overnight, say so in one line and move on.
 
-Then present the **role cards**, one per role on the ranked list, highest fit first, with the suggested cutoff line visible.
+Then present the **roles as bullet points**, one per role on the ranked list, highest fit first, with the suggested cutoff line visible.
 
-## Each role card shows
+## Each role bullet shows
 
-- Title, company, location, posting date.
-- The fit band and verdict in buyer words (strong fit, good fit, a stretch, more gap than fit, not for you). The exact score lives only in the hub's expandable "Why this score" breakdown, never on the card.
-- **Why they fit**: 2-3 lines tying the role's core requirements to specific evidence from their profile. Concrete, no fluff.
-- The honest gap, if any: what they do not have, stated plainly.
-- **Apply** and **Decline** controls (see "How the buyer decides" below).
+- Title, company, location.
+- The fit in buyer words (strong fit, good fit, a stretch, not for you). Scores stay in the hub, never in the brief.
+- One line on why they fit, tying the role's core need to something specific from their profile. Concrete, no fluff.
+- The honest gap, if any, in a few words.
+
+Keep every bullet to three lines or fewer. The buyer scans the list, they do not study it.
 
 There is one approval gate: pursue this role. Tapping Apply on a card moves the role from New to Up Next and into the application queue. The buyer's approval of the role IS the approval of the resume AND the submission authorization: the tailored package is built, submitted, and receipt-verified, no second approval of any kind asked.
 
@@ -58,7 +60,11 @@ Roles the buyer declines move to Withdrawn and leave the list. Use the message t
 
 ## How the buyer decides (Approval UX)
 
-Every role card renders two one-tap options using the chat client's quick replies: **Apply** and **Decline**. A tap is the decision: apply keeps it, decline drops it. Number the cards (1, 2, 3...) so a typed "apply 2" or "decline 1" also works as a fallback. The buyer never has to discover a typed command; the quick replies are always visible on screen.
+Number the bullets (1, 2, 3...) and render two one-tap options using the chat client's quick replies: **Apply** and **Decline**. A tap is the decision: apply keeps it, decline drops it. A typed "apply 2" or "decline 1" also works as a fallback. The buyer never has to discover a typed command; the quick replies are always visible on screen.
+
+## KB health
+
+After the roles, give a short read on the buyer's knowledge base: what is solid, what is thin, and the specific things they could provide that would sharpen tomorrow's matches. Frame it as "to keep your matches sharp" and keep it to two or three concrete asks, never vague ones ("a number for the budget you owned", not "more detail"). This is about matching quality, which is separate from the resume gap questions below: those improve the resume, this improves which roles surface. If the knowledge base is in good shape, say so in one warm line and move on.
 
 ## Where decisions live
 
@@ -66,11 +72,11 @@ Three surfaces, one rule each. The chat quick replies and the hub's Approve/Decl
 
 ## New roles enter the hub through addrole
 
-After the ranked list is written, every role on it that is not already in the hub goes in through the hub's `addrole` action, in ranked order, with the full canonical role object. Check the count when you are done: hub roles added this scan equals new ranked entries. A scan that ends with ranked roles missing from the hub is an incomplete run. Never add a role by editing the artifact directly, and never skip the add because the chat cards already went out. Chat is where decisions happen; the hub is where they live.
+After the ranked list is written, every role on it that is not already in the hub goes in through the hub's `addrole` action, in ranked order, with the full canonical role object. Check the count when you are done: hub roles added this scan equals new ranked entries. A scan that ends with ranked roles missing from the hub is an incomplete run. Never add a role by editing the artifact directly, and never skip the add because the chat bullets already went out. Chat is where decisions happen; the hub is where they live.
 
 ## The apply link on each card
 
-Before a role card goes in front of the buyer, resolve its compliant apply link into the canonical role's `canonical_url` (tag `direct` in `field_provenance`). Precedence: (1) the company's own posting or ATS link, (2) the LinkedIn version of the posting as fallback, (3) Adzuna never. The final apply link must never be an Adzuna link. A card without a compliant link stays off the list until one is resolved. The Apply control always points at this link, never at an aggregator redirect.
+Before a role goes in front of the buyer, resolve its compliant apply link into the canonical role's `canonical_url` (tag `direct` in `field_provenance`). Precedence: (1) the company's own posting or ATS link, (2) the LinkedIn version of the posting as fallback, (3) Adzuna never. The final apply link must never be an Adzuna link. A role without a compliant link stays off the list until one is resolved. The Apply control always points at this link, never at an aggregator redirect.
 
 ## When they decline: ask why
 
@@ -102,7 +108,7 @@ One contact per role, not a list. If no plausible contact turns up, say so once 
 
 ## Close the gap
 
-After the role cards, check `gaps.md` in the kit folder (the resume-finisher skill's gap ledger). If any gaps are outstanding, take up to 2, easiest ask first:
+After the roles, check `gaps.md` in the kit folder (the resume-finisher skill's gap ledger). If any gaps are outstanding, take up to 2, easiest ask first:
 
 ```
 python3 scripts/lib/finisher.py brief-questions gaps.md
