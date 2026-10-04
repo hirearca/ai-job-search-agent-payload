@@ -74,12 +74,13 @@ One role at a time. Never parallel submissions.
 
 Stop the submission and stage the role as "Needs your attention" with the blocker named, whichever mode is on, when any of these appear:
 
-- A CAPTCHA or bot check. Never attempt to solve it, not even once: no checkbox clicks, no tile selections, no challenge answers. Automated solves get rejected even when they are correct (Lever's hCaptcha rejected two correct tile solves), and the burned attempts flag the session so the buyer's own takeover fails too. The first appearance of the check is the stop: stage the role as "Needs your attention" with the blocker named, and hand the filled form to the buyer to complete from their own device or a fresh network.
+- A CAPTCHA or bot check.
 - An attestation, legal agreement, or background-check consent the buyer has not pre-approved.
 - Any required question with no banked answer and no dossier material to draft from. Ask the buyer in chat, bank the answer, then continue from where it stopped. A question the dossier can answer is drafted, not asked.
 - A required salary field that demands a bare number while the bank holds free text like "negotiable". Never convert "negotiable" into a number; ask the buyer.
 - A form that loops, errors repeatedly, or changes its questions mid-flow.
 - The site flags the submission as spam, bot-like, or automated. Stop: do not retry from the same network route, because a flagged route gets flagged again and repeated attempts look worse. Stage the role as "Needs your attention" with the blocker named, and hand the browser to the buyer with the page scrolled so the submit button is in view: the buyer completes the final click from their own network, which is what the anti-spam check wants to see.
+- A blocked direct form is never rerouted through the buyer's LinkedIn Easy Apply as a matter of course. The buyer's LinkedIn account is his network and his job-search presence; automated Easy Apply submissions put it at risk of restriction. Easy Apply via the automated browser is last resort only: the buyer must explicitly ask for it, and it is never the default fallback.
 
 When a submission stops, log the issue in the kit's friction log with the role, the blocker, and what was tried, then move to the next application in the queue. One stuck role never blocks the rest: the queue keeps moving and the buyer clears the stuck ones from the brief.
 
