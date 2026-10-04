@@ -100,6 +100,7 @@ The buyer's approval of the role was the approval of the resume. Before anything
 
 1. Render the tailored PDF at the `pagesize` in config.json (the installer set it from the buyer's country: Letter for US/CA/MX, A4 everywhere else).
 2. **Look at the actual PDF.** A passing receipt is not a visual review. Check for clipped text, overlapping lines, broken glyphs, and malformed sections.
+2b. **Name the file for the employer.** Copy the final `tailored-resume.pdf` to the share name `<FirstName>-<LastName>-Resume-<Company>-<RoleTitle>.pdf` (spaces and special characters become hyphens, e.g. `Jordan-Ellis-Resume-Acme-Finance-Manager.pdf`). `tailored-resume.pdf` stays the internal working file; the share-named copy is the file employers and recruiters see, and it is the file the submit step uploads. Never upload `tailored-resume.pdf` itself.
 3. Submit the application and verify the receipt (approval of the card was the submission authorization).
 4. Upload the tailored resume to the role's card in the apply hub with the hub's `attachresume` action (`references/hub-design.md`) and include the direct apply link there. "Staged" means the buyer can open the resume from the job card, not that a file exists on the agent's machine. A finished resume the buyer cannot reach from the tracker is not a delivered package. Do not drop resume PDFs into chat; buyers work from their cards. If the hub rejects the PDF as invalid on a real-size file while a small test file attaches fine, the base64 was truncated in transit: never assume a large base64 argument survives the call. The chunked-upload rule in `references/hub-design.md` covers this.
 5. If the role cannot be submitted cleanly (broken link, account creation required, questions you cannot answer from the profile), do not force it: stage it as "Needs your attention" with the blocker named.
@@ -114,7 +115,8 @@ One folder per role under `applications/`, named `<company-slug>-<title-slug>` (
 - `tailoring-receipt.json` - per changed claim: byte-exact posting quote, reason, evidence; disposition of every removed baseline strength.
 - `review.json` - reviewer identity, the ten affirmed checks, verdict.
 - `review-receipt.json` - the review bound to the exact artifacts: SHA-256 of the HTML, PDF, bank, role, and wording. Any edit after review invalidates it; `verify-review` re-checks the binding.
-- `tailored-resume.html` / `tailored-resume.pdf` - the staged package.
+- `tailored-resume.html` / `tailored-resume.pdf` - the staged package (internal working files).
+- `<FirstName>-<LastName>-Resume-<Company>-<RoleTitle>.pdf` - the share-named copy of the final PDF (step 2b); this is the file uploaded to employers.
 - `receipt.json` - submission receipt once applied (`receipt-pending` until the inbox confirms it).
 
 ## What you build per role
