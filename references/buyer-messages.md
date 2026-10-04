@@ -81,6 +81,12 @@ I've logged it; the rest of your pipeline is untouched.
 {N} roles are still waiting on your call. The oldest is {title} at {company},
 from {date}. Want to clear them now, or hand the decisions to me?
 
+## Stalled approval nudge (watchdog, once per approval)
+
+Heads up: {title} at {company} has been approved for over an hour and isn't
+applied to yet. Say "submit it" and I'll file it, or open the card and apply
+yourself.
+
 ## Thank-you draft (for buyer approval, after an interview)
 
 Here's the draft to {name} at {company}. Say the word and I send it.

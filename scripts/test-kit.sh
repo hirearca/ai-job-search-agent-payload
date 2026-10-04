@@ -2543,6 +2543,17 @@ grep -qi "truncated in transit" "$KIT/references/hub-design.md" \
   && ok "hub: attachresume names the base64 truncation rule and chunked-upload path" \
   || bad "hub: attachresume truncation/chunked rule missing"
 
+# 39. hub-watch nudges stalled approvals once after an hour (dogfood
+# 2026-10-03: buyer asked for a nudge when an approved role sits resume-ready
+# but unapplied for longer than an hour).
+grep -qi "Stalled approvals" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "hub-nudge-state.json" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "more than 60 minutes" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "Never nudge twice" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "Stalled approval nudge" "$KIT/references/buyer-messages.md" \
+  && ok "hub-watch: stalled approvals get one nudge after an hour" \
+  || bad "hub-watch: stalled-approval nudge rule missing"
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
