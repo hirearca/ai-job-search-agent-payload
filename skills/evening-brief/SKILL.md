@@ -7,6 +7,7 @@ description: "The end-of-day brief. Reports what was submitted today with receip
 # Evening Brief
 
 Run every evening (~6pm buyer time, `brief_times.evening` in config.json).
+This brief MUST be installed as a real scheduled job: an evening brief that lives only in this skill is a defect, same as the scan schedule. On the buyer's work-free days it stays silent and does not run.
 This is the close of the working day: short, warm, complete. A 3-minute read.
 Voice follows `references/buyer-voice.md`: plain words, no system internals.
 

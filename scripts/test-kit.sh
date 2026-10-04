@@ -2591,6 +2591,11 @@ grep -qi "MUST be installed as a real scheduled job" "$KIT/skills/job-sourcing/S
   && ok "sourcing: scan schedule is a scheduled job, not documentation" \
   || bad "sourcing: scheduled-job requirement missing from job-sourcing"
 
+# 43. evening brief must be a real scheduled job (same defect class as the scan).
+grep -qi "MUST be installed as a real scheduled job" "$KIT/skills/evening-brief/SKILL.md" \
+  && ok "brief: evening brief is a scheduled job, not documentation" \
+  || bad "brief: scheduled-job requirement missing from evening-brief"
+
 
 
 echo "---"
