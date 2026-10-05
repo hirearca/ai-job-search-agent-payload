@@ -1,6 +1,6 @@
 ---
 name: inbox-watch
-version: "1.3.0"
+version: "1.4.0"
 description: "Hourly inbox triage on the dedicated job-search mailbox. Sorts confirmations, rejections, recruiter outreach, and interview requests; verifies application receipts; surfaces anything needing the buyer."
 ---
 
@@ -31,6 +31,20 @@ touch any other mailbox. Voice follows `references/buyer-voice.md`.
   (the account they picked on the OAuth consent screen at setup). Never
   ask the buyer for a password; the address in config is the account, not
   a credential.
+- **Non-Gmail inbox:** if the dedicated job-search inbox is not Gmail
+  (Zoho, Outlook, or anything else), connect it through a custom OAuth
+  connector. Never send the connector link bare: the buyer lands on a
+  Client ID / Client Secret screen and stalls. In the same message as the
+  link, give the exact client-creation steps for their provider, naming
+  where each value comes from before they ever see the field. For Zoho:
+  open api-console.zoho.com, sign in with the account that owns the
+  mailbox, click Add Client and choose Server-based Applications, name
+  the client, set the Authorized Redirect URI to
+  `https://agent.meta.ai/api/hatch/oauth/callback`, create it, then paste
+  the shown Client ID and Client Secret into the connector page and
+  approve the permission screen. The buyer never has to ask "what goes
+  in there and where do I get it": the answer arrives with the link, not
+  after they stall.
 - **Draft every reply; send nothing without the buyer's explicit yes on
   that exact message.** Interview requests, recruiter outreach, scheduling
   nudges: every one gets a drafted reply the buyer approves before it
