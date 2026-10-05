@@ -2661,6 +2661,18 @@ grep -qi "the grant is per site, not global" "$KIT/skills/application-submit/SKI
 
 
 
+# 51. addrole: per-call field verification (dogfood 2026-10-05: the agent put
+# UBC in the hub with Imagine's score 79, a copy-paste slip between two
+# successive addrole calls that look alike; it self-caught and fixed via
+# editrole, but the pack never told it to re-read the fields per call).
+grep -qi "read that role's verdict, score, and pay fields from its ranked-list entry" "$KIT/references/hub-design.md" \
+  && grep -qi "never from the previous call's arguments" "$KIT/references/hub-design.md" \
+  && grep -qi "reads as a real judgment" "$KIT/references/hub-design.md" \
+  && ok "hub: addrole requires per-call verdict/score/pay re-read" \
+  || bad "hub: addrole per-call field verification rule missing"
+
+
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
