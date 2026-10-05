@@ -2732,6 +2732,18 @@ grep -qi "Actively manage workers and background processes" "$KIT/SKILL.md" \
   && ok "charter: workers and background processes actively managed every 5 minutes" \
   || bad "charter: actively-manage-workers rule missing"
 
+# 55. Fault ownership on buyer-side connections (dogfood 2026-10-05: the
+# inbox sweep path failed and the agent told Malanga "the SSH path to the Air
+# has been down all morning". He corrected it twice: "It's not down it's
+# always up" and "Remember that please if it's down it's an issue on your
+# end". The pack never named fault ownership, so the agent blamed the
+# buyer's device. The charter now pins it verbatim.)
+grep -qi "A failed connection to anything of the buyer's is your fault" "$KIT/SKILL.md" \
+  && grep -qi "always treated as up and working" "$KIT/SKILL.md" \
+  && grep -qi "Never tell the buyer their device or network is down" "$KIT/SKILL.md" \
+  && ok "charter: buyer-side connection failures are the agent's fault, never the buyer's device" \
+  || bad "charter: fault-ownership rule missing"
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
