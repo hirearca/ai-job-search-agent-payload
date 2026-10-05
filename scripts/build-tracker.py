@@ -14,6 +14,13 @@ Run every morning before the morning brief. The brief links the tracker;
 chat is where decisions happen, the tracker is the record.
 Buyer stages (references/pipeline-contract.json v2):
 New, Up Next, Applied, Interviewing, Decision, Withdrawn.
+
+Field-shape rule: role.json carries canonical objects in places
+(references/role-schema.json: location is an object like
+{"raw": ..., "city": ...}, never a plain string). Every field the tracker
+renders goes through render_text(): dicts render as their raw field, and
+nothing reaches html.escape as a non-string. Never assume a role.json
+field is a plain string.
 """
 import html
 import json
@@ -55,9 +62,31 @@ def load_json(p):
         return {}
 
 
+def render_text(value):
+    """Coerce any role.json value to display text. Dicts render as their
+    raw field (first non-empty string value as fallback, JSON as the last
+    resort); None and missing values render as ""; anything else is
+    stringified. html.escape only accepts strings, so every value rendered
+    into tracker.html goes through here. Never pass a raw role.json value
+    to html.escape."""
+    if value is None:
+        return ""
+    if isinstance(value, dict):
+        raw = value.get("raw")
+        if isinstance(raw, str) and raw.strip():
+            return raw
+        for v in value.values():
+            if isinstance(v, str) and v.strip():
+                return v
+        return json.dumps(value)
+    if isinstance(value, str):
+        return value
+    return str(value)
+
+
 def main():
     cfg = load_json(KIT / "config.json")
-    buyer = cfg.get("name", "you")
+    buyer = render_text(cfg.get("name", "you"))
     roles = []
     if APPS.is_dir():
         for folder in sorted(APPS.iterdir()):
@@ -74,17 +103,17 @@ def main():
             outcome = load_json(folder / "outcome.json")
             roles.append({
                 "folder": folder.name,
-                "company": role.get("company", "?"),
-                "title": role.get("title", "?"),
-                "location": role.get("location", ""),
+                "company": render_text(role.get("company", "?")),
+                "title": render_text(role.get("title", "?")),
+                "location": render_text(role.get("location", "")),
                 "stage": stage,
                 "fit": band(role.get("score")),
-                "salary": role.get("salary", ""),
-                "next_step": role.get("next_step", ""),
-                "apply_url": role.get("apply_url", ""),
-                "receipt": receipt.get("state", ""),
-                "outcome": outcome.get("result", ""),
-                "updated": role.get("updated", ""),
+                "salary": render_text(role.get("salary", "")),
+                "next_step": render_text(role.get("next_step", "")),
+                "apply_url": render_text(role.get("apply_url", "")),
+                "receipt": render_text(receipt.get("state", "")),
+                "outcome": render_text(outcome.get("result", "")),
+                "updated": render_text(role.get("updated", "")),
             })
     order = {s: i for i, s in enumerate(STAGES)}
     roles.sort(key=lambda r: (order[r["stage"]], r["company"]))

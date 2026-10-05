@@ -2671,6 +2671,33 @@ grep -qi "read that role's verdict, score, and pay fields from its ranked-list e
   && ok "hub: addrole requires per-call verdict/score/pay re-read" \
   || bad "hub: addrole per-call field verification rule missing"
 
+# 52. Tracker renders canonical object fields without crashing (dogfood
+# 2026-10-05: the morning pass crashed build-tracker.py with
+# AttributeError: 'dict' object has no attribute 'replace' because role.json
+# carries location as the canonical object {"raw": ..., "city": ...}; the
+# script assumed a plain string and the pack said nothing. The tracker must
+# coerce every rendered field: dicts render as their raw string, never crash
+# html.escape.)
+mkdir -p "$T/objkit/applications/ashby-role"
+cat > "$T/objkit/config.json" <<'EOF'
+{"name": "Test Buyer"}
+EOF
+cat > "$T/objkit/applications/ashby-role/role.json" <<'EOF'
+{"company": "Ashby", "title": "Data Analytics Manager",
+ "location": {"raw": "Toronto, ON", "city": "Toronto", "country": "CA"},
+ "pay": {"min": 90000, "max": 110000, "currency": "CAD"},
+ "stage": "New", "score": 57, "salary": {"min": 90000}, "updated": "2026-10-05"}
+EOF
+JOB_SEARCH_KIT="$T/objkit" python3 "$KIT/scripts/build-tracker.py" >/dev/null 2>&1 \
+  && ok "tracker: canonical object fields do not crash the build" \
+  || bad "build-tracker.py crashed on object fields"
+grep -q "Toronto, ON" "$T/objkit/tracker.html" \
+  && ok "tracker: object location renders as its raw string" \
+  || bad "tracker: object location not rendered as raw string"
+grep -q "90000" "$T/objkit/tracker.html" \
+  && ok "tracker: object salary renders instead of crashing" \
+  || bad "tracker: object salary missing from tracker"
+
 
 
 echo "---"
