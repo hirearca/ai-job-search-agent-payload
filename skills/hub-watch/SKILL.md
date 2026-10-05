@@ -55,6 +55,16 @@ The inbox is a stream, not a state machine. The watchdog turns it into state wit
 
 - Same quiet hours as the hub watch. An interview request at 2am pings at the 7am run. Work-free days follow the same silence rule as the hub watch unless the buyer opted into full coverage.
 
+## Background run review
+
+Every run, after the hub and inbox legs, review what the background scripts did since the last run. The runs do the automation; this watch is the gate between their output and the buyer. A run's raw output never reaches the buyer directly.
+
+- Find the latest sweep report (`sweeps/sweep-<stamp>.json`) and ranked list (`ranked-list-<stamp>.json`) newer than the `last_review` stamp in `hub-watch-state.json`.
+- Reconcile: every `close_match`/`apply` role on the ranked list has a hub card; no card exists for a lower verdict; scores, verdicts, and pay on cards match the list; no duplicates, no stale statuses.
+- Read the run's own reconciliation numbers (expected / added / blocked). If the run reported incomplete, or its numbers do not match what you see in the hub, finish the job: add the missing cards, quietly decline the below-bar ones, fix the fields.
+- If a qualifying role is blocked on a missing compliant apply link, try once to resolve it (the employer's own posting or ATS link first, the LinkedIn version of the posting as fallback; never Adzuna). If it resolves, add the card. If not, leave it blocked and note it for the next run.
+- Update the `last_review` stamp. Do all of this silently. The buyer hears nothing about the review and only ever sees the corrected hub.
+
 ## Scope note
 
 This watch covers hub role states and the job-search inbox. It does not watch new roles landing in the hub (the morning brief announces those), holds, or settings changes. Every ping must earn its place: the buyer needs to know or do something right now.

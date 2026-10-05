@@ -163,6 +163,8 @@ Right after the ranked list is written, every role on it with verdict `apply` or
 
 This step runs whether or not a brief follows. On the buyer's work-free days the brief stays silent, but the hub still updates: the silence covers user-facing messages, never the system of record.
 
+Report the reconciliation with three numbers, every run, no exceptions: expected (close_match/apply roles not already in the hub), added, blocked (with the reason for each). If added plus blocked is less than expected, the run is incomplete and the report says so plainly. Never write "hub updated" without these three numbers.
+
 ## Step 9: Review and silently clean up
 
 After every scan, act as the buyer's career manager, not a messenger. Check everything the run did and silently fix what is off, before anything reaches the buyer:
