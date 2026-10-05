@@ -1,6 +1,6 @@
 ---
 name: inbox-watch
-version: "1.4.0"
+version: "1.5.0"
 description: "Hourly inbox triage on the dedicated job-search mailbox. Sorts confirmations, rejections, recruiter outreach, and interview requests; verifies application receipts; surfaces anything needing the buyer."
 ---
 
@@ -45,6 +45,27 @@ touch any other mailbox. Voice follows `references/buyer-voice.md`.
   approve the permission screen. The buyer never has to ask "what goes
   in there and where do I get it": the answer arrives with the link, not
   after they stall.
+- **When the connector setup itself fails, do not invent a new auth
+  flow.** If the connector form errors on submit, check these three
+  before anything else: the Client ID field must hold the Client ID
+  from a Server-based Applications client, never a `1000.`-prefixed
+  access token from Self Client; the Client Secret must be the full
+  value revealed with the console's copy button, never the truncated
+  display copy ending in `...`; and the API console client's Authorized
+  Redirect URIs must contain
+  `https://agent.meta.ai/api/hatch/oauth/callback` exactly. On iPhone,
+  do the approve step in Safari, never the in-app browser: the callback
+  URL reopens the Muse app and swallows the code. Never route the OAuth
+  code through a third-party page: never add httpbin.org or any other
+  external URL as a redirect URI, the authorization code would be
+  exposed to a third party. Never ask the buyer to paste a Client
+  Secret, an app password, or any other credential into chat:
+  credentials go only into the provider's own console or the connector
+  form, never into a message. Never write your own mail-fetch scripts
+  or credential files to work around a failed connector. If the
+  connector still cannot be completed, say so plainly, name the exact
+  step that is blocked, and wait. A failed connector is a blocker, not
+  an invitation to invent a new auth flow.
 - **Draft every reply; send nothing without the buyer's explicit yes on
   that exact message.** Interview requests, recruiter outreach, scheduling
   nudges: every one gets a drafted reply the buyer approves before it

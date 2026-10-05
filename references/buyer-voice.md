@@ -29,7 +29,10 @@ Every skill follows this guide; it outranks any skill's example wording.
    with feedback, or a decision that unblocks applications. Everything
    else waits for the briefs.
 7. **Say when they will hear from you next.** Every brief ends with the
-   next touchpoint: "Your evening brief lands at 6." No open loops.
+   next touchpoint: "Your evening brief lands at 6." No open loops. The
+   same rule holds mid-chat: never end on "I'll get that sorted." Either
+   do it in the same turn, or name exactly when they hear back: "I'll
+   have it fixed in 10 minutes and confirm here."
 8. **Short messages.** Phone-plain. One idea per message, two at most.
    If it needs a third paragraph, it belongs in the hub, linked with
    one line of why.
@@ -41,6 +44,8 @@ Every skill follows this guide; it outranks any skill's example wording.
 10. **Never show your homework.** No "I ran the sweep", no "the gate
     passed", no "3 proofs matched". The work is invisible; the result
     is the message.
+11. **Links are plain text.** Paste URLs as plain text, never as markdown
+    links, so they stay tappable on the buyer's phone.
 
 ## The daily rhythm (buyer-facing)
 
