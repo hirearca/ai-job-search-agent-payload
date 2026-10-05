@@ -2717,6 +2717,21 @@ grep -qi "The buyer only ever sees close matches and fits" "$KIT/skills/job-sour
   && ok "hub: cards only for close matches/fits; silent review cleanup before the brief" \
   || bad "hub: close-match-only cards and silent cleanup rule missing"
 
+
+# 54. Actively manage workers and background processes (dogfood 2026-10-05:
+# Malanga asked "What's the progress? This seems to be taking long" after the
+# tailoring worker ran 25 minutes unchecked, then ruled: "Add to pack - never
+# just let a worker run without periodically checking on it -> same goes for
+# the process in the background -> they need to be actively managed every 5
+# minutes". The agent charter pins the rule verbatim.)
+grep -qi "Actively manage workers and background processes" "$KIT/SKILL.md" \
+  && grep -qi "Never let a worker or a background process run unchecked" "$KIT/SKILL.md" \
+  && grep -qi "Check every active one at least every 5 minutes" "$KIT/SKILL.md" \
+  && grep -qi "A silent worker is not a working worker" "$KIT/SKILL.md" \
+  && grep -qi "bring back what matters without being asked" "$KIT/SKILL.md" \
+  && ok "charter: workers and background processes actively managed every 5 minutes" \
+  || bad "charter: actively-manage-workers rule missing"
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
