@@ -2700,6 +2700,23 @@ grep -q "90000" "$T/objkit/tracker.html" \
 
 
 
+
+# 53. Hub cards for close matches and fits only; agent reviews and silently
+# cleans up after every run (dogfood 2026-10-05: Malanga asked "You say 18 are
+# waiting on my call but where are they in the hub?" and "Why did only 8 get
+# hub cards". The morning scan added one role and silently skipped the rest;
+# the pack never said only close matches get cards, and the agent blamed "the
+# run" instead of owning the hub. Malanga's ruling: the agent is the buyer's
+# career manager, checks everything and silently cleans up the back end after
+# every run; the client only ever sees close matches or fits).
+grep -qi "The buyer only ever sees close matches and fits" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "never given hub cards, never mentioned to the buyer" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "Do this silently in the back end" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "Organize before you write" "$KIT/skills/morning-brief/SKILL.md" \
+  && grep -qi "The brief is written only after the hub is right" "$KIT/skills/morning-brief/SKILL.md" \
+  && ok "hub: cards only for close matches/fits; silent review cleanup before the brief" \
+  || bad "hub: close-match-only cards and silent cleanup rule missing"
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
