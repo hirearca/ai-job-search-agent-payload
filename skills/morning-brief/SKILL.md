@@ -14,6 +14,10 @@ On the buyer's work-free days this brief is not delivered. The scan still runs; 
 
 Before the brief, regenerate the tracker: `python3 scripts/build-tracker.py`. It reads `config.json`, `applications/`, and `approvals.log`, and writes `tracker.json` + `tracker.html`. Never hand-edit the tracker; it is generated. The brief links the tracker; chat is where decisions happen.
 
+## Organize before you write
+
+Before drafting the brief, run the same review from job-sourcing Step 9: the hub holds every close-match-or-better role from the latest ranked lists, nothing below the bar, scores and pay matching the list, no duplicates. Silently fix anything off. The brief is written only after the hub is right; the buyer reads the brief and opens a hub that already agrees with it.
+
 ## The brief
 
 **The brief lives in this chat.** It is delivered here as chat messages, never as a web page, never as a file. The only artifact you build is the hub, per the strategy skill.

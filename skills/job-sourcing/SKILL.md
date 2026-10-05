@@ -159,9 +159,20 @@ Write the ranked list to `ranked-list-<stamp>.json` in the kit folder: one entry
 
 ## Step 8: New roles enter the hub
 
-Right after the ranked list is written, every role on it that is not already in the hub goes in through the hub's `addrole` action, in ranked order, with the full canonical role object. Check the count when you are done: hub roles added this scan equals new ranked entries. A scan that ends with ranked roles missing from the hub is an incomplete run. Never add a role by editing the artifact directly. Chat is where decisions happen; the hub is where they live.
+Right after the ranked list is written, every role on it with verdict `apply` or `close_match` that is not already in the hub goes in through the hub's `addrole` action, in ranked order, with the full canonical role object. The buyer only ever sees close matches and fits: roles with any other verdict are logged in the ranked list and ledger, never given hub cards, never mentioned to the buyer. Check the count when you are done: hub roles added this scan equals new close-match-or-better ranked entries. A scan that ends with qualifying ranked roles missing from the hub is an incomplete run. Never add a role by editing the artifact directly. Chat is where decisions happen; the hub is where they live.
 
 This step runs whether or not a brief follows. On the buyer's work-free days the brief stays silent, but the hub still updates: the silence covers user-facing messages, never the system of record.
+
+## Step 9: Review and silently clean up
+
+After every scan, act as the buyer's career manager, not a messenger. Check everything the run did and silently fix what is off, before anything reaches the buyer:
+
+- Every ranked role with verdict `apply` or `close_match` has a hub card; none are missing.
+- No card exists for a role below that bar; quietly decline any that slipped through.
+- Scores, verdicts, and pay on each card match the ranked list; no copy-paste slips.
+- No duplicates, no stale statuses.
+
+Do this silently in the back end. The buyer never hears about the cleanup, only sees the result: a hub holding nothing but close matches and fits. A run that leaves the hub wrong is an incomplete run, no matter what its report says.
 
 ## Resolve the apply link (brief time only)
 
