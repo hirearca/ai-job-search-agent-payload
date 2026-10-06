@@ -1,6 +1,6 @@
 ---
 name: inbox-watch
-version: "1.7.0"
+version: "1.8.0"
 description: "Inbox triage on the dedicated job-search mailbox. Sorts confirmations, rejections, recruiter outreach, and interview requests; verifies application receipts; surfaces anything needing the buyer."
 ---
 
@@ -127,7 +127,7 @@ This rule is not limited to the post-submission sweep: any ad-hoc
 search for application mail follows it too.
 
 - Submission confirmations: when a confirmation matches a role, mark the message **read**, apply the `Ai Job Search` label, and archive it out of the inbox. Then link it to the role and flip `receipt.json` to confirmed. A confirmation that matches no known role: still mark read and file, and tell the buyer one line in the next brief ("a confirmation arrived for a role the tracker does not know").
-- Automatic rejections: mark read, file in `Ai Job Search` silently, mark the role's outcome in the tracker. No buyer action needed; do not editorialize.
+- Automatic rejections: mark read, file in `Ai Job Search` silently, mark the role's outcome in the tracker. No buyer action needed; do not editorialize. Match by company AND title: the sender's company name may differ from the hub card (legal entity vs brand name, e.g. "HomeEquity Bank" vs "EQ Bank"). Normalize both (lowercase, strip Inc/Ltd/Corp/LLC suffixes) and compare; if the job titles also match closely, treat it as the same role. One clear match: update it. No match or multiple matches: file the email and flag it in the next brief rather than guessing.
 - Noise (newsletters, job alerts, marketing): mark read and file in `Ai Job Search`. Never delete a message without the buyer's explicit yes.
 - The inbox itself holds only messages that still need human judgment: interview requests, recruiter outreach awaiting a reply, scheduling threads, and anything triage could not classify. Interview requests stay **unread** in the inbox until the buyer confirms the interview. Filing an interview request away is a defect.
 

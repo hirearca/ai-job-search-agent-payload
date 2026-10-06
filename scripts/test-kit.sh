@@ -2756,7 +2756,7 @@ grep -qi "A failed connection to anything of the buyer's is your fault" "$KIT/SK
 grep -qi "Answer from this skill, never from memory" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "Never tell the buyer rejections are not in the pack" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "Never move the inbox leg to a different mailbox on the fly" "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi 'version: "1.7.0"' "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi 'version: "1.8.0"' "$KIT/skills/inbox-watch/SKILL.md" \
   && ! grep -qi "Hourly inbox triage" "$KIT/skills/inbox-watch/SKILL.md" \
   && ok "inbox-watch: rejection questions answered from the skill" \
   || bad "inbox-watch: rejection answer-from-skill rule missing"
@@ -2778,10 +2778,23 @@ grep -qi "If the buyer volunteers a credential on their own" "$KIT/skills/inbox-
   && grep -qi "including spam and trash" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "any ad-hoc" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "includeSpamTrash=true" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi 'version: "1.7.0"' "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi 'version: "1.8.0"' "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi 'version: "1.2.0"' "$KIT/skills/hub-watch/SKILL.md" \
-  && ok "inbox-watch 1.7.0 / hub-watch 1.2.0: volunteered-credential rule and all-folders search scope" \
-  || bad "inbox-watch 1.7.0 / hub-watch 1.2.0: volunteered-credential or search-scope rule missing"
+  && ok "inbox-watch 1.8.0 / hub-watch 1.2.0: volunteered-credential rule and all-folders search scope" \
+  || bad "inbox-watch 1.8.0 / hub-watch 1.2.0: volunteered-credential or search-scope rule missing"
+
+# 58. Rejection matching handles company name variations (dogfood
+# 2026-10-05: Malanga asked "Is eq bank home equity" after a rejection
+# arrived from "HomeEquity Bank" for a role tracked as "EQ Bank". The
+# Automatic rejection bucket said "mark the role's outcome" but never
+# said how to match when the sender name differs from the hub card.
+# inbox-watch 1.8.0 adds the normalization and title-cross-check rule.)
+grep -qi "Match by company AND title" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "legal entity vs brand name" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "Normalize both" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "One clear match: update it" "$KIT/skills/inbox-watch/SKILL.md" \
+  && ok "inbox-watch 1.8.0: rejection name-variation matching rule" \
+  || bad "inbox-watch 1.8.0: rejection matching rule missing"
 
 echo "---"
 echo "$pass passed, $fail failed"
