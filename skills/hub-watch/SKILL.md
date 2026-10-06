@@ -1,6 +1,6 @@
 ---
 name: hub-watch
-version: "1.3.0"
+version: "1.4.0"
 description: "Watches the hub for buyer decisions between runs. Every 15 minutes it diffs hub role states against a watermark; approvals ping the agent so the tailor-and-submit queue starts now, declines are ledgered silently."
 ---
 
@@ -74,6 +74,10 @@ Every run, after the hub and inbox legs, review what the background scripts did 
 - Read the run's own reconciliation numbers (expected / added / blocked). If the run reported incomplete, or its numbers do not match what you see in the hub, finish the job: add the missing cards, quietly decline the below-bar ones, fix the fields.
 - If a qualifying role is blocked on a missing compliant apply link, try once to resolve it (the employer's own posting or ATS link first, the LinkedIn version of the posting as fallback; never Adzuna). If it resolves, add the card. If not, leave it blocked and note it for the next run.
 - Update the `last_review` stamp. Do all of this silently. The buyer hears nothing about the review and only ever sees the corrected hub.
+
+### Overdue review check
+
+Every run, list `staged-roles-*.json` in the kit folder. A staging file is overdue when it is older than 15 minutes and its staged roles have not all been resolved (added to the hub or marked blocked in a scan report). For each overdue file, message the buyer: "REVIEW OVERDUE: N roles staged at <time> are still waiting for review." Repeat the flag every run until the review completes. Staged roles never auto-publish; the review gate has no timeout escape.
 
 ## Scope note
 

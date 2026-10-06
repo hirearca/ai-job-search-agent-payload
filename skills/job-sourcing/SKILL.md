@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.5.0"
+version: "1.6.0"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 ---
 
@@ -184,6 +184,12 @@ The scan is not complete until the review is done and the hub is updated. A work
 This step runs whether or not a brief follows. On the buyer's work-free days the brief stays silent, but the hub still updates after review: the silence covers user-facing messages, never the system of record.
 
 Report the reconciliation with three numbers, every run, no exceptions: expected (close_match/apply roles not already in the hub), added, blocked (with the reason for each). If added plus blocked is less than expected, the run is incomplete and the report says so plainly. Never write "hub updated" without these three numbers.
+
+### Overdue review escalation (the gate has no timeout)
+
+The review gate has no timeout escape. Staged roles never auto-publish: a timeout is not a review, and no background path may move a staged role into the hub on its own. The main agent's explicit review is the only way a staged role enters the hub.
+
+If 15 minutes pass after the staging file is written without the review completing, the next hub-watch run flags the staging file as REVIEW OVERDUE and tells the buyer plainly: how many roles are staged, since when, and that the review is late. The flag repeats every run until the review completes. Staged work never waits silently, and the buyer never has to chase it. This rule exists because an agent may otherwise invent its own timeout policy; the pack defines the only path.
 
 ## Step 9: Review and silently clean up
 
