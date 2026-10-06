@@ -2,6 +2,8 @@
 name: inbox-watch
 version: "1.10.0"
 description: "Inbox triage on the dedicated job-search mailbox. Sorts confirmations, rejections, recruiter outreach, and interview requests; verifies application receipts; surfaces anything needing the buyer."
+outputs: unknown  # UNKNOWN: this skill names no file that marks an interview confirmed; kit finish refuses until one is declared
+next_skill: interview-prep  # once the interview itself is confirmed (State changes, Interview scheduling threads)
 ---
 
 # Inbox Watch

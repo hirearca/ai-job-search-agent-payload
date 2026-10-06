@@ -2,6 +2,10 @@
 name: job-sourcing
 version: "1.7.0"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
+outputs:
+  - "{kit}/ranked-list-*.json"  # Step 7
+  - "{kit}/staged-roles-*.json"  # Step 8
+next_skill: morning-brief  # Step 7: the ranked list is the only handoff to the brief; resume-tailor runs only after the buyer approves a role
 ---
 
 # Job Sourcing

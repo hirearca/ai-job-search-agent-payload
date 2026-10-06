@@ -3046,6 +3046,104 @@ for k in schema["required"]:
 import re
 assert re.match(r"^\d+:\s*.+", doc["next_step"]), "next_step pattern"
 PYEOF
+# 2026-10-06: `kit finish` phase transition. The skill's frontmatter declares
+# its outputs and next_skill; finish refuses on any missing output (naming
+# it), runs verify-review for resume-tailor, and on success prints the next
+# skill and writes its receipt. `kit step` accepts lettered labels (10b).
+mkdir -p "$MK/skills/application-submit" "$MK/skills/inbox-watch"
+cp "$KIT/skills/application-submit/SKILL.md" "$MK/skills/application-submit/SKILL.md"
+cp "$KIT/skills/inbox-watch/SKILL.md" "$MK/skills/inbox-watch/SKILL.md"
+APP="$MK/applications/acme-finance-manager"
+mkdir -p "$APP"
+(cd "$MK" && python3 "$KIT/scripts/kit" start resume-tailor >/dev/null 2>&1)
+fin_err=$(cd "$MK" && python3 "$KIT/scripts/kit" finish resume-tailor --app applications/acme-finance-manager/ 2>&1 >/dev/null)
+fin_rc=$?
+[ "$fin_rc" -eq 1 ] \
+  && echo "$fin_err" | grep -q "tailoring-receipt.json" \
+  && echo "$fin_err" | grep -q "review-receipt.json" \
+  && echo "$fin_err" | grep -q -- "-Resume-\*.pdf" \
+  && python3 -c "import json,sys; assert json.load(open('$MK/.kit/active-skill.json'))['skill'] == 'resume-tailor'" \
+  && ok "kit finish refuses on missing outputs and names each one" \
+  || bad "kit finish missing outputs: rc=$fin_rc $fin_err"
+for f in tailored-resume.html tailored-resume.pdf bank.json role.json wording.json; do
+  echo "synthetic $f" > "$APP/$f"
+done
+echo '{}' > "$APP/tailoring-receipt.json"
+cp "$APP/tailored-resume.pdf" "$APP/Jordan-Ellis-Resume-Acme-Finance-Manager.pdf"
+cat > "$APP/review.json" <<'EOF'
+{"reviewer": "initiating-main-agent", "verdict": "APPROVED", "checks": {
+ "jd_story_fit": true, "claim_provenance": true, "scope_and_ownership": true,
+ "numbers_and_credentials": true, "direct_adjacent_gap_honesty": true,
+ "strongest_evidence_used": true, "ats_readability": true, "visual_quality": true,
+ "baseline_content_conservation": true, "first_half_placement": true}}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" review-receipt "$APP/review.json" "$APP/tailored-resume.html" \
+  "$APP/tailored-resume.pdf" "$APP/bank.json" "$APP/role.json" "$APP/wording.json" \
+  "$APP/review-receipt.json" >/dev/null 2>&1
+# an edit after review: outputs all exist, but verify-review must refuse
+echo "edited after review" >> "$APP/tailored-resume.html"
+(cd "$MK" && python3 "$KIT/scripts/kit" finish resume-tailor --app applications/acme-finance-manager/ 2>&1 >/dev/null) \
+  | grep -q "verify-review failed" \
+  && python3 -c "import json; assert json.load(open('$MK/.kit/active-skill.json'))['skill'] == 'resume-tailor'" \
+  && ok "kit finish refuses when verify-review fails" \
+  || bad "kit finish verify-review gate"
+echo "synthetic tailored-resume.html" > "$APP/tailored-resume.html"
+(cd "$MK" && python3 "$KIT/scripts/kit" finish resume-tailor --app applications/acme-finance-manager/ > "$T/finish.txt" 2>/dev/null) \
+  && grep -q "^name: application-submit" "$T/finish.txt" \
+  && python3 - "$MK" <<'PYEOF' 2>/dev/null \
+  && ok "kit finish succeeds, prints next skill, writes its receipt" \
+  || bad "kit finish success path"
+import hashlib, json, os, sys, time
+mk = sys.argv[1]
+r = json.load(open(os.path.join(mk, ".kit", "active-skill.json")))
+assert r["skill"] == "application-submit", r
+sha = hashlib.sha256(open(os.path.join(mk, "skills", "application-submit", "SKILL.md"), "rb").read()).hexdigest()
+assert r["skill_sha"] == sha, "receipt sha"
+assert r["current_step"] is None and time.time() - r["started_at"] < 60, r
+PYEOF
+# application-submit -> inbox-watch once receipt.json exists
+(cd "$MK" && python3 "$KIT/scripts/kit" finish application-submit --app "$APP" 2>&1 >/dev/null) \
+  | grep -q "receipt.json" \
+  && echo '{"confirmation": "synthetic"}' > "$APP/receipt.json" \
+  && (cd "$MK" && python3 "$KIT/scripts/kit" finish application-submit --app "$APP" 2>/dev/null) \
+  | grep -q "^name: inbox-watch" \
+  && ok "kit finish application-submit hands off to inbox-watch" \
+  || bad "kit finish application-submit"
+# inbox-watch declares its outputs unknown: finish refuses rather than guess
+(cd "$MK" && python3 "$KIT/scripts/kit" finish inbox-watch --app "$APP" 2>&1 >/dev/null) \
+  | grep -q "declares no outputs" \
+  && ok "kit finish refuses a skill whose outputs are unknown" \
+  || bad "kit finish unknown outputs"
+# kit step accepts lettered labels; rejects junk
+(cd "$MK" && python3 "$KIT/scripts/kit" start resume-tailor >/dev/null 2>&1 \
+  && python3 "$KIT/scripts/kit" step 10 done 2>/dev/null \
+  && python3 "$KIT/scripts/kit" step 10b done 2>/dev/null \
+  && python3 "$KIT/scripts/kit" step 0b done 2>/dev/null) \
+  && python3 -c "
+import json; r = json.load(open('$MK/.kit/active-skill.json'))
+assert r['current_step'] == '0b', r
+assert r['steps_done'] == ['0b', 10, '10b'], r['steps_done']
+" \
+  && ok "kit step accepts 10b and 0b labels" \
+  || bad "kit step lettered labels"
+(cd "$MK" && python3 "$KIT/scripts/kit" step 10bb done 2>&1) | grep -q "must be a number" \
+  && ok "kit step rejects a malformed label" \
+  || bad "kit step malformed label"
+# the heading parser sees lettered steps: handoff to 10b and resume from it
+HF2=$(cd "$MK" && python3 "$KIT/scripts/kit" handoff --skill resume-tailor \
+  --completed-step 10 --next-step "10b: Final edit and pass" --artifacts a.json 2>/dev/null)
+[ -f "$HF2" ] \
+  && (cd "$MK" && python3 "$KIT/scripts/kit" resume "$HF2" 2>/dev/null | head -1 | grep -q "^10b\. \*\*Final edit and pass\*\*") \
+  && ok "kit handoff + resume round-trip on a lettered step (10b)" \
+  || bad "kit handoff/resume lettered step"
+# resume-tailor ends in one kit finish line; application-submit owns the
+# approvals.log and inbox-watch handoff
+! grep -q "Then, submit it" "$KIT/skills/resume-tailor/SKILL.md" \
+  && ! grep -q "approvals.log" <(sed -n '/^## Finish/,$p' "$KIT/skills/resume-tailor/SKILL.md") \
+  && [ "$(tail -n 1 "$KIT/skills/resume-tailor/SKILL.md")" = 'Run `kit finish resume-tailor --app applications/<id>/`.' ] \
+  && ok "resume-tailor ends with the kit finish line" \
+  || bad "resume-tailor ending"
+
 # stale sha (skill edited after receipt) blocks
 (cd "$MK" && echo "# edit" >> skills/resume-tailor/SKILL.md \
   && PYTHONPATH="$KIT/scripts/lib:$PYTHONPATH" python3 "$KIT/scripts/lib/render_resume.py" /dev/null /dev/null 2>&1) \

@@ -6,19 +6,25 @@ Mechanism: the agent must load a skill before running its scripts.
 `kit step <n> done` logs a completed step against the receipt.
 `kit handoff` writes a validated handoff file for subagent->main-agent transfer.
 `kit resume <handoff>` reprints the skill from the next step and refreshes the receipt.
+`kit finish <skill> --app <dir>` checks the skill's declared outputs exist, then
+prints the next skill and writes its receipt (the phase transition).
 Kit scripts refuse to run without a valid receipt (see lib/kit_guard.py).
 """
 import argparse
+import glob
 import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 
 RECEIPT_DIRNAME = ".kit"
 RECEIPT_NAME = "active-skill.json"
 RECEIPT_MAX_AGE = 6 * 3600
+STEP_LABEL = r"\d+[a-z]?"
+SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 def find_kit_root(start=None):
@@ -111,26 +117,86 @@ def cmd_step(args):
         print("kit: no valid skill receipt. Run 'kit start <skill>' first.",
               file=sys.stderr)
         return 1
-    r["current_step"] = args.n
-    r["steps_done"] = sorted(set(r.get("steps_done", []) + [args.n]))
+    n = step_label(args.n)
+    if n is None:
+        print(f"kit: step must be a number or number+letter (e.g. 8, 10b), got: {args.n}",
+              file=sys.stderr)
+        return 1
+    r["current_step"] = n
+    r["steps_done"] = sorted(set(r.get("steps_done", []) + [n]), key=step_sort_key)
     with open(receipt_path(root), "w") as f:
         json.dump(r, f, indent=1)
-    print(f"[kit] step {args.n} logged for skill '{r['skill']}'", file=sys.stderr)
+    print(f"[kit] step {n} logged for skill '{r['skill']}'", file=sys.stderr)
     return 0
+
+
+def step_label(s):
+    """Normalize a step label: '8' -> 8 (int, as before), '10b' -> '10b'."""
+    s = str(s).strip().lower()
+    if not re.fullmatch(STEP_LABEL, s):
+        return None
+    return int(s) if s.isdigit() else s
+
+
+def step_arg(s):
+    n = step_label(s)
+    if n is None:
+        raise argparse.ArgumentTypeError(f"not a step label (e.g. 8, 10b): {s}")
+    return n
+
+
+def step_sort_key(label):
+    m = re.fullmatch(r"(\d+)([a-z]?)", str(label))
+    return (int(m.group(1)), m.group(2)) if m else (float("inf"), str(label))
 
 
 def step_headings(root, skill):
     sp = skill_path(root, skill)
     headings = {}
     for line in open(sp):
-        m = re.match(r"^## Step (\d+):\s*(.+?)\s*$", line)
+        m = re.match(rf"^## Step ({STEP_LABEL}):\s*(.+?)\s*$", line)
         if m:
-            headings[int(m.group(1))] = m.group(2)
+            headings[step_label(m.group(1))] = m.group(2)
             continue
-        m = re.match(r"^(\d+)\.\s+\*\*(.+?)\*\*", line)
+        m = re.match(rf"^({STEP_LABEL})\.\s+\*\*(.+?)\*\*", line)
         if m:
-            headings[int(m.group(1))] = m.group(2)
+            headings[step_label(m.group(1))] = m.group(2)
     return headings
+
+
+def frontmatter(path):
+    """Parse the simple YAML frontmatter the kit's SKILL.md files use:
+    `key: value` scalars and `key:` followed by `  - item` lists."""
+    lines = open(path).read().splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}
+    fm, key = {}, None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        m = re.match(r"^\s+-\s+(.*)$", line)
+        if m and key is not None:
+            if not isinstance(fm.get(key), list):
+                fm[key] = []
+            fm[key].append(_unquote(m.group(1)))
+            continue
+        m = re.match(r"^([A-Za-z_][\w-]*):\s*(.*)$", line)
+        if m:
+            key = m.group(1)
+            fm[key] = _unquote(m.group(2)) if m.group(2).strip() else []
+    return fm
+
+
+def _unquote(v):
+    v = v.strip()
+    if v[:1] in ("\"", "'"):
+        end = v.find(v[0], 1)
+        if end > 0:
+            return v[1:end]
+        return v
+    return v.split(" #", 1)[0].strip()
 
 
 def cmd_handoff(args):
@@ -143,16 +209,16 @@ def cmd_handoff(args):
         print(f"kit: no such skill: {args.skill}", file=sys.stderr)
         return 1
     headings = step_headings(root, args.skill)
-    m = re.match(r"^\s*(\d+)\s*:\s*(.+?)\s*$", args.next_step)
+    m = re.match(rf"^\s*({STEP_LABEL})\s*:\s*(.+?)\s*$", args.next_step)
     if not m:
         print(f"kit: --next-step must be '<n>: <exact heading>', got: {args.next_step}",
               file=sys.stderr)
         return 1
-    n, heading = int(m.group(1)), m.group(2)
+    n, heading = step_label(m.group(1)), m.group(2)
     if n not in headings or headings[n] != heading:
         print(f"kit: next_step does not match a real step heading.", file=sys.stderr)
         print("kit: valid headings for skill '%s':" % args.skill, file=sys.stderr)
-        for k in sorted(headings):
+        for k in sorted(headings, key=step_sort_key):
             print(f"kit:   {k}: {headings[k]}", file=sys.stderr)
         return 1
     missing = [a for a in args.artifacts if not os.path.exists(a)]
@@ -214,6 +280,88 @@ def cmd_resume(args):
     return 0
 
 
+def resolve_output(root, app, spec):
+    """Expand one declared output. '{app}/x' is relative to the application
+    dir, '{kit}/x' to the kit root. Globs allowed (the share-named PDF).
+    Returns (display_path, matches)."""
+    if spec.startswith("{app}/"):
+        if not app:
+            return spec, None
+        path = os.path.join(app, spec[len("{app}/"):])
+    elif spec.startswith("{kit}/"):
+        path = os.path.join(root, spec[len("{kit}/"):])
+    else:
+        return spec, None
+    return path, sorted(glob.glob(path))
+
+
+def cmd_finish(args):
+    root = find_kit_root(args.kit_root)
+    if not root:
+        print("kit: cannot find kit root", file=sys.stderr)
+        return 1
+    sp = skill_path(root, args.skill)
+    if not os.path.isfile(sp):
+        print(f"kit: no such skill: {args.skill}", file=sys.stderr)
+        return 1
+    fm = frontmatter(sp)
+    outputs, next_skill = fm.get("outputs"), fm.get("next_skill")
+    if not isinstance(outputs, list) or not outputs:
+        print(f"kit: skill '{args.skill}' declares no outputs: list in its frontmatter; "
+              "cannot verify it finished.", file=sys.stderr)
+        return 1
+    if not isinstance(next_skill, str) or not next_skill or next_skill == "unknown":
+        print(f"kit: skill '{args.skill}' declares no next_skill; no phase transition "
+              "is defined.", file=sys.stderr)
+        return 1
+    nsp = skill_path(root, next_skill)
+    if not os.path.isfile(nsp):
+        print(f"kit: next_skill '{next_skill}' has no SKILL.md", file=sys.stderr)
+        return 1
+    app = None
+    if args.app:
+        app = os.path.abspath(args.app)
+        if not os.path.isdir(app) and not os.path.isabs(args.app):
+            app = os.path.join(root, args.app)
+        if not os.path.isdir(app):
+            print(f"kit: --app is not a directory: {args.app}", file=sys.stderr)
+            return 1
+    missing = []
+    for spec in outputs:
+        path, matches = resolve_output(root, app, spec)
+        if matches is None:
+            if spec.startswith("{app}/"):
+                print(f"kit: --app is required: '{args.skill}' outputs live in the "
+                      "application dir", file=sys.stderr)
+            else:
+                print(f"kit: bad output spec in {args.skill} frontmatter (must start "
+                      f"with {{app}}/ or {{kit}}/): {spec}", file=sys.stderr)
+            return 1
+        if not matches:
+            missing.append(path)
+    if missing:
+        print(f"kit: cannot finish '{args.skill}': missing output(s):", file=sys.stderr)
+        for p in missing:
+            print(f"kit:   {p}", file=sys.stderr)
+        return 1
+    if args.skill == "resume-tailor":
+        a = lambda f: os.path.join(app, f)
+        rc = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS_DIR, "lib", "bank_gate.py"),
+             "verify-review", a("review-receipt.json"), a("tailored-resume.html"),
+             a("tailored-resume.pdf"), a("bank.json"), a("role.json"), a("wording.json")],
+            stdout=sys.stderr).returncode
+        if rc != 0:
+            print("kit: cannot finish 'resume-tailor': bank_gate.py verify-review failed "
+                  "(see above). Re-review the current files.", file=sys.stderr)
+            return 1
+    print(open(nsp).read())
+    write_receipt(root, next_skill)
+    print(f"\n[kit] '{args.skill}' finished; receipt written for next skill "
+          f"'{next_skill}'", file=sys.stderr)
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(prog="kit")
     ap.add_argument("--kit-root", default=None)
@@ -224,13 +372,13 @@ def main():
     s.set_defaults(fn=cmd_start)
 
     s = sub.add_parser("step", help="log a completed step")
-    s.add_argument("n", type=int)
+    s.add_argument("n", help="step label: a number or number+letter, e.g. 8 or 10b")
     s.add_argument("done", help="must be the word 'done'")
     s.set_defaults(fn=cmd_step)
 
     s = sub.add_parser("handoff", help="write a validated handoff file")
     s.add_argument("--skill", required=True)
-    s.add_argument("--completed-step", type=int, required=True)
+    s.add_argument("--completed-step", type=step_arg, required=True)
     s.add_argument("--next-step", required=True)
     s.add_argument("--artifacts", nargs="*", default=[])
     s.add_argument("--out", default=None)
@@ -239,6 +387,11 @@ def main():
     s = sub.add_parser("resume", help="resume from a handoff file")
     s.add_argument("handoff_file")
     s.set_defaults(fn=cmd_resume)
+
+    s = sub.add_parser("finish", help="verify outputs, then hand off to the next skill")
+    s.add_argument("skill")
+    s.add_argument("--app", default=None, help="application dir, e.g. applications/<id>/")
+    s.set_defaults(fn=cmd_finish)
 
     args = ap.parse_args()
     if getattr(args, "cmd", None) == "step" and args.done != "done":
