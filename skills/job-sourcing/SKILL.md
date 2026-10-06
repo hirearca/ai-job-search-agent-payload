@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.6.0"
+version: "1.7.0"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 ---
 
@@ -61,8 +61,8 @@ Before any reading or scoring effort, confirm each captured posting is real and 
 - Mechanical help: `python3 scripts/job-capture.py --check-expired postings/<slug>.md` scans the captured text for the employer's own expired language and prints the sentence it found, or `clean`. A `clean` result does not clear the URL re-fetch; a text scan cannot see removals.
 
 **Repost check** — same employer + same title with a new requisition ID within 30 days:
-- Search `sweeps/lead-ledger.json` for a prior lead with the same employer and normalized title from the last 30 days.
-- If found -> flag `suspected repost`, record it against the lead with a link to the prior lead, and do not score it blind. Surface it to the buyer once, in plain words: "this looks like a repost of <company> <title> from <date>; you ruled <decision> then." If the buyer already declined the prior lead, carry the decline forward unless they say otherwise.
+- Search `sweeps/lead-ledger.json` for a prior lead with the same employer and normalized title from the last 30 days. Also compare this sweep's own fresh captures by JD hash: two or more captures with an identical JD hash (same employer, same title, different posting IDs) are the same listing wearing different IDs.
+- If found -> flag `suspected repost`, record it against the lead with a link to the prior lead (or to the sibling capture), and do not score it blind. Score the first of an identical-JD-hash set and hold the rest; never score all of them blind. Surface it to the buyer once, in plain words: "this looks like a repost of <company> <title> from <date>; you ruled <decision> then." If the buyer already declined the prior lead, carry the decline forward unless they say otherwise.
 - A genuine repost after 30 days, or one the buyer wants to reconsider, is scored as a fresh lead.
 
 Verification failures are recorded with their reason in the sweep report. Nothing is silently discarded.

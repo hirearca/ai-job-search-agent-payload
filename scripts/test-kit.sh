@@ -2872,7 +2872,7 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
 grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.6.0"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.7.0"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.6.0: main-agent review gate before hub publish" \
   || bad "job-sourcing: review gate missing"
 
@@ -2956,6 +2956,18 @@ grep -q '"stage"' "$KIT/references/role-schema.json" \
 grep -qi "omitted, never sent as null" "$KIT/references/hub-design.md" \
   && ok "addrole contract: omit optional string fields, never null" \
   || bad "addrole null-field rule missing"
+
+# 67. Within-sweep repost dedupe by JD hash (dogfood 2026-10-05 topup4: three
+# Kainos Workday Adaptive Planning Manager LinkedIn IDs (4467220579,
+# 4467206751, 4467220580) shared one identical JD hash. The pack's repost
+# check only searched lead-ledger.json for prior leads, so the agent had to
+# extend the rule on its own: score the first, hold the rest as suspected
+# reposts, never score them blind. job-sourcing 1.7.0.)
+grep -qi "Also compare this sweep's own fresh captures by JD hash" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "never score all of them blind" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.7.0"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "job-sourcing 1.7.0: within-sweep JD-hash repost dedupe" \
+  || bad "job-sourcing: within-sweep repost dedupe missing"
 
 echo "---"
 echo "$pass passed, $fail failed"
