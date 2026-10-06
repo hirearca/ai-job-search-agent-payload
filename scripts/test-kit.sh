@@ -2756,10 +2756,32 @@ grep -qi "A failed connection to anything of the buyer's is your fault" "$KIT/SK
 grep -qi "Answer from this skill, never from memory" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "Never tell the buyer rejections are not in the pack" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "Never move the inbox leg to a different mailbox on the fly" "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi 'version: "1.6.0"' "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi 'version: "1.7.0"' "$KIT/skills/inbox-watch/SKILL.md" \
   && ! grep -qi "Hourly inbox triage" "$KIT/skills/inbox-watch/SKILL.md" \
   && ok "inbox-watch: rejection questions answered from the skill" \
   || bad "inbox-watch: rejection answer-from-skill rule missing"
+
+# 57. Volunteered credentials and all-folders search scope (dogfood
+# 2026-10-05: Malanga pasted a Zoho app password into chat and the
+# dogfood agent pushed the OAuth connector form again as though it was
+# never offered; he answered "But I just gave you an app password". The
+# pack forbade asking for credentials but never said what to do with one
+# the buyer volunteers. Separately he asked "Did you scan all folders?"
+# after the agent's rejection search checked only INBOX, Newsletter, and
+# Ai Job Search: the all-folders rule lived only in application-submit
+# step 7, and the hub-watch inbox leg's Gmail list call excluded spam and
+# trash by default. inbox-watch 1.7.0 and hub-watch 1.2.0 close both.)
+grep -qi "If the buyer volunteers a credential on their own" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "the custom-connector form takes the provider's Client ID and" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "never an app password" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "Search scope for every application-mail search" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "including spam and trash" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "any ad-hoc" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "includeSpamTrash=true" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'version: "1.7.0"' "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi 'version: "1.2.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && ok "inbox-watch 1.7.0 / hub-watch 1.2.0: volunteered-credential rule and all-folders search scope" \
+  || bad "inbox-watch 1.7.0 / hub-watch 1.2.0: volunteered-credential or search-scope rule missing"
 
 echo "---"
 echo "$pass passed, $fail failed"

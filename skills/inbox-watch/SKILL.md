@@ -1,6 +1,6 @@
 ---
 name: inbox-watch
-version: "1.6.0"
+version: "1.7.0"
 description: "Inbox triage on the dedicated job-search mailbox. Sorts confirmations, rejections, recruiter outreach, and interview requests; verifies application receipts; surfaces anything needing the buyer."
 ---
 
@@ -66,6 +66,15 @@ touch any other mailbox. Voice follows `references/buyer-voice.md`.
   connector still cannot be completed, say so plainly, name the exact
   step that is blocked, and wait. A failed connector is a blocker, not
   an invitation to invent a new auth flow.
+- **If the buyer volunteers a credential on their own** (an app password
+  or secret pasted into chat unasked; never ask for one): do not ignore
+  it, and do not push the connector form again as though it was never
+  offered. Acknowledge it in one line, then say exactly what the kit can
+  accept: the custom-connector form takes the provider's Client ID and
+  Client Secret, never an app password. If nothing the kit supports takes
+  what they gave, say so plainly and wait. Never copy the credential
+  into a file, a note, or another message; never reuse it for any other
+  account; never ask for a second one.
 - **Draft every reply; send nothing without the buyer's explicit yes on
   that exact message.** Interview requests, recruiter outreach, scheduling
   nudges: every one gets a drafted reply the buyer approves before it
@@ -107,6 +116,15 @@ custom-connector procedure, never a hand-rolled script.
 ## Folder rules
 
 Every handled message ends up somewhere the buyer can find it. The folder is the `Ai Job Search` label inside the **job-search mailbox only**. Create it on the first inbox run if it does not exist. Never create it in the buyer's personal mail.
+
+**Search scope for every application-mail search.** Confirmations,
+rejections, interview requests: every search covers the whole
+job-search account, including spam and trash. List the account's folders
+first and search every one of them; never assume the folder names.
+Never filter to unread only: the sweeps themselves mark handled mail
+read, so an unread-only search would miss everything already handled.
+This rule is not limited to the post-submission sweep: any ad-hoc
+search for application mail follows it too.
 
 - Submission confirmations: when a confirmation matches a role, mark the message **read**, apply the `Ai Job Search` label, and archive it out of the inbox. Then link it to the role and flip `receipt.json` to confirmed. A confirmation that matches no known role: still mark read and file, and tell the buyer one line in the next brief ("a confirmation arrived for a role the tracker does not know").
 - Automatic rejections: mark read, file in `Ai Job Search` silently, mark the role's outcome in the tracker. No buyer action needed; do not editorialize.

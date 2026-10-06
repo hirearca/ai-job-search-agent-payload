@@ -1,6 +1,6 @@
 ---
 name: hub-watch
-version: "1.1.0"
+version: "1.2.0"
 description: "Watches the hub for buyer decisions between runs. Every 15 minutes it diffs hub role states against a watermark; approvals ping the agent so the tailor-and-submit queue starts now, declines are ledgered silently."
 ---
 
@@ -45,7 +45,7 @@ The inbox is a stream, not a state machine. The watchdog turns it into state wit
 
 ### Each run
 
-1. List messages in the job-search mailbox only, newest first: `users messages list` with `q=newer_than:1d`, `maxResults=20`, on the matched `--account`.
+1. List messages in the job-search mailbox only, newest first: `users messages list` with `q=newer_than:1d`, `maxResults=20`, `includeSpamTrash=true`, on the matched `--account`. Spam and trash are excluded by the list call unless asked for; application mail lands there, so the leg always includes them.
 2. For each message with internalDate newer than the watermark and an ID not in recent_ids, fetch subject/sender/snippet (`users messages get`, `format=metadata`) and classify per the inbox-watch triage buckets (read `skills/inbox-watch/SKILL.md`).
 3. Interrupt tier ONLY, interview request or offer: ping immediately with who, what role, what they are asking for, and a drafted reply for the buyer's yes. When in doubt, stay silent; the briefs catch the rest.
 4. Everything else: silent. The briefs do full triage on their own schedule. This watermark is the watchdog's private state; the briefs never read it.
