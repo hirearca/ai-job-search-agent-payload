@@ -363,7 +363,10 @@ REMOTE_CLOSED = re.compile(
 # read, and the sweep is meant to be runnable unattended.
 _BANNED = [b for b in (_BUYER.get("banned_employers") or [])
            if isinstance(b, str) and b.strip()]
-BANNED_EMPLOYER = (re.compile("|".join(re.escape(b) for b in _BANNED), re.I)
+# Word boundaries on the whole alternation: a bare substring match false-positives
+# on innocent names ("TD" inside "Ltd", "EY" inside "Sobeys"). Short aliases
+# like "EY" only match as standalone tokens, never inside longer words.
+BANNED_EMPLOYER = (re.compile(r"\b(?:" + "|".join(re.escape(b) for b in _BANNED) + r")\b", re.I)
                    if _BANNED else re.compile(r"(?!)"))
 
 

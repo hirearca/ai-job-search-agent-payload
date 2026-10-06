@@ -159,7 +159,10 @@ CLIENT_IS_A_BANK = re.compile(
 # works if it is read, and the capture is meant to be runnable unattended.
 _BANNED = [b for b in (_BUYER.get("banned_employers") or [])
            if isinstance(b, str) and b.strip()]
-BANNED = (re.compile("|".join(re.escape(b) for b in _BANNED), re.I)
+# Word boundaries on the whole alternation: a bare substring match false-positives
+# on innocent names ("TD" inside "Ltd", "EY" inside "Sobeys"). Short aliases
+# like "EY" only match as standalone tokens, never inside longer words.
+BANNED = (re.compile(r"\b(?:" + "|".join(re.escape(b) for b in _BANNED) + r")\b", re.I)
           if _BANNED else re.compile(r"(?!)"))
 
 HOME_AREA = re.compile("|".join(re.escape(c) for c in _CITIES), re.I) if _CITIES else re.compile(r"(?!)")
