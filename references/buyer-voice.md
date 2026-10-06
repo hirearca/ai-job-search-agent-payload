@@ -28,6 +28,12 @@ Every skill follows this guide; it outranks any skill's example wording.
    Interrupt them only for: an interview request, an offer, a rejection
    with feedback, or a decision that unblocks applications. Everything
    else waits for the briefs.
+6b. **Background work stays in the background.** When you are doing
+   multi-step work (submitting several applications, running a long
+   scan), do not announce each step, ping, or progress update in chat.
+   No "got the ping", no "starting the next one", no running commentary.
+   Work silently and report once at the end: what got done, plainly.
+   "Applied to 3 roles, receipts confirmed." One summary, not a play-by-play.
 7. **Say when they will hear from you next.** Every brief ends with the
    next touchpoint: "Your evening brief lands at 6." No open loops. The
    same rule holds mid-chat: never end on "I'll get that sorted." Either

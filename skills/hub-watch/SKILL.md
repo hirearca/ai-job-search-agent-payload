@@ -1,6 +1,6 @@
 ---
 name: hub-watch
-version: "1.2.0"
+version: "1.3.0"
 description: "Watches the hub for buyer decisions between runs. Every 15 minutes it diffs hub role states against a watermark; approvals ping the agent so the tailor-and-submit queue starts now, declines are ledgered silently."
 ---
 
@@ -23,11 +23,21 @@ The buyer decides in the hub (Approve/Decline), not in chat. Without this watch,
 
 ## On a state change
 
-- `new` -> `up_next` (buyer approved): ping the agent/chat immediately with the role title, company, score, and gap. This is the trigger for the tailor-and-submit queue: the approved role is tailored and submitted now, not at the next brief. Approval of the card is the submission authorization.
+- `new` -> `up_next` (buyer approved): ping the agent/chat immediately with the role title, company, score, and gap. This is the trigger for the tailor-and-submit queue: the approved role is tailored and submitted now, not at the next brief. Approval of the card is the submission authorization. Add the role id to `pending_approvals` in `hub-watch-state.json`.
 - `new` -> `withdrawn` (buyer declined): record the decline in the lead ledger (`python3 scripts/job-sweep.py --decide <id> --as declined --why "declined in hub"`) so sweeps never resurface it. Silent: no chat message.
 - Any other transition (holds, status moves): silent. Holds are the buyer's own parking lot.
 - New role id in the hub: silent (addrole already announces it), EXCEPT a new id appearing already in `up_next`: that is an approval the watch missed between runs, so fire the same approval ping as `new` -> `up_next`. (Race: the buyer can approve within seconds of a role being added, before any run ever saw it as `new`.)
 - A role id disappearing: ignore.
+
+## Persistent re-ping
+
+One ping is not enough. The agent can miss it, get pulled into other work, or stall. Every run, after diffing, check `pending_approvals` against current hub state:
+
+- Any id still in `up_next`: re-ping the agent with "STILL PENDING" plus the role title and company. Keep pinging every run until it moves.
+- Any id that left `up_next` (now `applied`, `interviewing`, `decision`, `withdrawn`, or anything else): remove it from the list. Done is done.
+- The list lives in `hub-watch-state.json` as `pending_approvals: [<role-id>, ...]`. First run with this rule: seed it from every role currently in `up_next`.
+
+A stalled approval is the worst failure this watch can have: the buyer said yes and nothing happened. Never let a ping fire once and die.
 
 ## Second state source: the inbox
 

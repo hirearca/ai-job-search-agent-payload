@@ -1,12 +1,18 @@
 ---
 name: job-sourcing
-version: "1.4.0"
+version: "1.5.0"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 ---
 
 # Job Sourcing
 
 Run once every morning. Your output is a ranked list of roles with a suggested cutoff line, ready for the morning brief.
+
+## Step 0: Learn from declines first
+
+Before sweeping, study what got rejected and why. Read the lead ledger's declined rows and the hub's withdrawn roles from recent runs. Look for patterns: a consulting firm declined three times, a pay-floor miss that reached scoring, a work-mode drop the sweep should have caught.
+
+For each pattern, do two things. First, write it into the run's sweep report under `decline_lessons`, one line per pattern with the count. Second, apply it: tighten the title pre-filter, add a reading-pass flag, or fix the mechanical gate that let it through. The scan gets smarter every morning. The same decline reason twice is a pack failure, not a buyer preference.
 
 ## Step 1: Sweep (LinkedIn + Adzuna)
 

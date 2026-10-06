@@ -2784,8 +2784,8 @@ grep -qi "If the buyer volunteers a credential on their own" "$KIT/skills/inbox-
   && grep -qi "any ad-hoc" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "includeSpamTrash=true" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi 'version: "1.10.0"' "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi 'version: "1.2.0"' "$KIT/skills/hub-watch/SKILL.md" \
-  && ok "inbox-watch 1.10.0 / hub-watch 1.2.0: volunteered-credential rule and all-folders search scope" \
+  && grep -qi 'version: "1.3.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && ok "inbox-watch 1.10.0 / hub-watch 1.3.0: volunteered-credential rule and all-folders search scope" \
   || bad "inbox-watch 1.10.0 / hub-watch 1.2.0: volunteered-credential or search-scope rule missing"
 
 # 58. Rejection matching handles company name variations (dogfood
@@ -2872,9 +2872,41 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
 grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.4.0"' "$KIT/skills/job-sourcing/SKILL.md" \
-  && ok "job-sourcing 1.4.0: main-agent review gate before hub publish" \
+  && grep -qi 'version: "1.5.0"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "job-sourcing 1.5.0: main-agent review gate before hub publish" \
   || bad "job-sourcing: review gate missing"
+
+# 61. Persistent re-ping for stalled approvals (dogfood 2026-10-05: four
+# approved roles sat in up_next; the watchdog pinged once, the agent was
+# busy elsewhere, nothing moved. Buyer's ruling: "Then you need to get
+# pinged until you do it." hub-watch 1.3.0 keeps a pending_approvals list
+# and re-pings STILL PENDING every run until the role leaves up_next.)
+grep -qi "pending_approvals" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "STILL PENDING" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "Persistent re-ping" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'version: "1.3.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && ok "hub-watch 1.3.0: persistent re-ping for stalled approvals" \
+  || bad "hub-watch: re-ping rule missing"
+
+# 62. Silent background work (dogfood 2026-10-05: buyer's ruling "don't
+# announce in the chat that youve gotten the pings that's annoying just
+# do the work in the background and then once everything is done you let
+# them know". buyer-voice rule 6b: no running commentary, one summary at
+# the end.)
+grep -qi "Background work stays in the background" "$KIT/references/buyer-voice.md" \
+  && grep -qi "no running commentary" "$KIT/references/buyer-voice.md" \
+  && ok "buyer-voice 6b: silent background work, one summary at the end" \
+  || bad "buyer-voice: background silence rule missing"
+
+# 63. Decline-reason learning loop (dogfood 2026-10-05: buyer's order
+# "analyze declines before each scan" and "what we've been doing wrong".
+# job-sourcing 1.5.0 Step 0 studies declined/withdrawn roles first, writes
+# decline_lessons into the sweep report, and tightens the gate that let
+# the pattern through.)
+grep -qi "Step 0: Learn from declines first" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "decline_lessons" "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "job-sourcing 1.5.0: decline-reason learning loop before each scan" \
+  || bad "job-sourcing: decline learning loop missing"
 
 echo "---"
 echo "$pass passed, $fail failed"
