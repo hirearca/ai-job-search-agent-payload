@@ -1,6 +1,6 @@
 ---
 name: application-submit
-version: "1.0.0"
+version: "1.1.0"
 description: "Submits approved application packages to employers. Owns the answer bank (the buyer's stored answers to the questions every form asks), fills employer application forms in the browser, and verifies the receipt. Never guesses an answer; stops at anything it cannot answer honestly."
 ---
 
@@ -87,6 +87,8 @@ When a submission stops, log the issue in the kit's friction log with the role, 
 ## Buyer handoffs
 
 Whenever the browser hands back to the buyer (a takeover, a decision, a code, a final click), leave the page scrolled so the control they need is in view: the submit button for a final click, the code field for a verification code, the question for a decision. The buyer should never have to hunt for what you need from them.
+
+**Manual handoff package (last resort only):** When automatic submission is blocked by repeated human-verification challenges (CAPTCHAs, verification loops) and all automatic options are exhausted, ask the buyer: "Automatic submission is blocked on [blocker]. Want me to hand you the resume and link so you can submit manually?" If yes, provide: (1) the tailored resume PDF (share-named copy), (2) the direct application URL, (3) a summary of the filled details so they don't retype. This is last resort only, never the default path.
 
 Stopping is not failing. Tell the buyer plainly what stopped it and what they can do. Never work around a stop by guessing, and never submit a form the buyer has not seen the package for.
 

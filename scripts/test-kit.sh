@@ -2848,6 +2848,17 @@ grep -qi "never fan out one background worker per role" "$KIT/skills/application
   && ok "application-submit: LinkedIn one at a time, no worker fan-out" \
   || bad "application-submit: one-at-a-time LinkedIn rule missing"
 
+# 62. Manual handoff package as last resort (dogfood 2026-10-06: Lever's
+# hCaptcha blocked the Achievers submission twice even after the buyer
+# solved it via takeover. Malanga: "let's have that as an option in the
+# pack ask the client if you can hand them the resume and link but only
+# as a last resort once you've exhausted all auto options".)
+grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "Want me to hand you the resume and link so you can submit manually" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi 'version: "1.1.0"' "$KIT/skills/application-submit/SKILL.md" \
+  && ok "application-submit 1.1.0: manual handoff package last resort" \
+  || bad "application-submit: manual handoff package rule missing"
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
