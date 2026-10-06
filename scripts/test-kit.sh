@@ -2756,7 +2756,7 @@ grep -qi "A failed connection to anything of the buyer's is your fault" "$KIT/SK
 grep -qi "Answer from this skill, never from memory" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "Never tell the buyer rejections are not in the pack" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "Never move the inbox leg to a different mailbox on the fly" "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi 'version: "1.9.0"' "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi 'version: "1.10.0"' "$KIT/skills/inbox-watch/SKILL.md" \
   && ! grep -qi "Hourly inbox triage" "$KIT/skills/inbox-watch/SKILL.md" \
   && ok "inbox-watch: rejection questions answered from the skill" \
   || bad "inbox-watch: rejection answer-from-skill rule missing"
@@ -2778,10 +2778,10 @@ grep -qi "If the buyer volunteers a credential on their own" "$KIT/skills/inbox-
   && grep -qi "including spam and trash" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "any ad-hoc" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "includeSpamTrash=true" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi 'version: "1.9.0"' "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi 'version: "1.10.0"' "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi 'version: "1.2.0"' "$KIT/skills/hub-watch/SKILL.md" \
-  && ok "inbox-watch 1.9.0 / hub-watch 1.2.0: volunteered-credential rule and all-folders search scope" \
-  || bad "inbox-watch 1.9.0 / hub-watch 1.2.0: volunteered-credential or search-scope rule missing"
+  && ok "inbox-watch 1.10.0 / hub-watch 1.2.0: volunteered-credential rule and all-folders search scope" \
+  || bad "inbox-watch 1.10.0 / hub-watch 1.2.0: volunteered-credential or search-scope rule missing"
 
 # 58. Rejection matching handles company name variations (dogfood
 # 2026-10-05: Malanga asked "Is eq bank home equity" after a rejection
@@ -2793,8 +2793,8 @@ grep -qi "Match by company AND title" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "legal entity vs brand name" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "Normalize both" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "One clear match: update it" "$KIT/skills/inbox-watch/SKILL.md" \
-  && ok "inbox-watch 1.9.0: rejection name-variation matching rule" \
-  || bad "inbox-watch 1.9.0: rejection matching rule missing"
+  && ok "inbox-watch 1.10.0: rejection name-variation matching rule" \
+  || bad "inbox-watch 1.10.0: rejection matching rule missing"
 
 # 59. Buyer-machine boundary (dogfood 2026-10-06: the dogfood agent
 # proposed baking the seller's personal Mac IMAP bridge into the pack
@@ -2810,8 +2810,27 @@ grep -qi "The kit runs on the buyer's machine, never the seller's" "$KIT/SKILL.m
   && grep -qi "Buyer-machine only" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "is not pack authority" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "the step stays blocked and reported plainly" "$KIT/skills/inbox-watch/SKILL.md" \
-  && ok "root 1.2.1 / inbox-watch 1.9.0: buyer-machine boundary rule" \
-  || bad "root 1.2.1 / inbox-watch 1.9.0: buyer-machine boundary rule missing"
+  && ok "root 1.2.1 / inbox-watch 1.10.0: buyer-machine boundary rule" \
+  || bad "root 1.2.1 / inbox-watch 1.10.0: buyer-machine boundary rule missing"
+
+# 60. Connector-page failure recovery (dogfood 2026-10-06: the Secure
+# Vault custom-connector page failed with a bare "Something went wrong"
+# for the Zoho connector, and Malanga found the record listed in
+# Settings -> Connectors but empty (no token). The dogfood agent had to
+# invent the recovery: the error page lies, check Settings first; a
+# tokenless record must be deleted before recreating; recreate at most
+# once, then blocked. The pack's connector-failure bullet only ran the
+# three value checks and then said "blocked and wait", so the agent was
+# improvising the only procedure that could unstick the buyer.
+# inbox-watch 1.10.0 codifies it.)
+grep -qi "Recovering from the connector page's own failure" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "do NOT recreate blindly" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "delete that record first" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "Then recreate exactly once" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "Two failed attempts is the limit" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi 'version: "1.10.0"' "$KIT/skills/inbox-watch/SKILL.md" \
+  && ok "inbox-watch 1.10.0: connector-page failure recovery procedure" \
+  || bad "inbox-watch 1.10.0: connector recovery procedure missing"
 
 echo "---"
 echo "$pass passed, $fail failed"

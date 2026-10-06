@@ -1,6 +1,6 @@
 ---
 name: inbox-watch
-version: "1.9.0"
+version: "1.10.0"
 description: "Inbox triage on the dedicated job-search mailbox. Sorts confirmations, rejections, recruiter outreach, and interview requests; verifies application receipts; surfaces anything needing the buyer."
 ---
 
@@ -62,7 +62,22 @@ touch any other mailbox. Voice follows `references/buyer-voice.md`.
   Secret, an app password, or any other credential into chat:
   credentials go only into the provider's own console or the connector
   form, never into a message. Never write your own mail-fetch scripts
-  or credential files to work around a failed connector. If the
+  or credential files to work around a failed connector.
+- **Recovering from the connector page's own failure.** The
+  custom-connector page sometimes fails with a bare "Something went
+  wrong" even when it already created the connector record. When the
+  page errors, do NOT recreate blindly: first check Settings ->
+  Connectors. If the connector is listed there and the connection
+  works, the setup succeeded and the error was cosmetic; say so and
+  move on, do not run the setup again. If it is listed but empty (no
+  token, no working connection), delete that record first: a stale
+  tokenless record blocks a fresh attempt, and recreating over it
+  fails the same way. Then recreate exactly once, walking the three
+  checks in the bullet above again. If the second attempt also fails,
+  stop: say the connector step is blocked, name the exact step (the
+  Secure Vault custom-connector page, not the provider's console),
+  and wait. Two failed attempts is the limit; never loop the buyer
+  through a third recreate. If the
   connector still cannot be completed, say so plainly, name the exact
   step that is blocked, and wait. A failed connector is a blocker, not
   an invitation to invent a new auth flow.
