@@ -739,6 +739,15 @@ def watchdog(write_index, no_wake):
 
 
 def main():
+    import sys as _sys, os as _os
+    _lib = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "lib")
+    if _lib not in _sys.path:
+        _sys.path.insert(0, _lib)
+    from kit_guard import require_skill
+    try:
+        require_skill("job-sourcing", step=2)
+    except ImportError:
+        pass  # script copied outside the kit; no receipt to check
     ap = argparse.ArgumentParser()
     ap.add_argument("--from-daily", help="sweep stamp, e.g. 2026-08-14")
     ap.add_argument("--url", help="one posting")

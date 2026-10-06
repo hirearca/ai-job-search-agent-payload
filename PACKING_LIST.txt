@@ -21,7 +21,9 @@ references/resume-wording-prompt.md
 references/scoring-rubric.md
 references/role-schema.json
 references/verdict-definitions.md
+references/handoff-schema.json
 scripts/job-capture.py
+scripts/kit
 scripts/job-sweep.py
 scripts/build-tracker.py
 scripts/outcome-review.py
@@ -29,6 +31,7 @@ scripts/lib/bank_gate.py
 scripts/lib/dedupe.js
 scripts/lib/finisher.py
 scripts/lib/kb_search.py
+scripts/lib/kit_guard.py
 scripts/lib/kit_secrets.py
 scripts/lib/render_resume.py
 scripts/lib/request-pacer.js

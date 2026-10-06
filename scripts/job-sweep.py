@@ -1483,6 +1483,11 @@ def _parse_args(argv=None):
 
 
 def main():
+    try:
+        from kit_guard import require_skill
+        require_skill("job-sourcing", step=1)
+    except ImportError:
+        pass  # script copied outside the kit; no receipt to check
     a = _parse_args()
     if a.days < 1 or a.days > 366:
         raise SystemExit("--days must be an integer from 1 to 366")

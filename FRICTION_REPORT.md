@@ -407,3 +407,28 @@ Mechanical core in scripts/lib/finisher.py (stdlib only): sweep (unused proofs +
 Tests: scripts/test-resume-finisher.sh, 13 assertions, all green (buried E5 flagged and cleared after move-up, unused E6 folded into weak L4, person-context fact lands in gaps.md as a question and never on the page, brief emits exactly 2 multiple-choice questions, 11th gap refused, invented $500K fails verify, answered gap marked folded by new proof E7). The 13 assertions are kept under the main suite via a single gate in test-kit.sh section 35.
 
 Friction hit during integration: the finisher was built in parallel with the page-target rebuild, so its files shipped in the ZIP but were missing from PACKING_LIST.txt (the suite's "every listed file is present" check still passed, since nothing asserts the reverse). Fixed by listing skills/resume-finisher/SKILL.md, scripts/lib/finisher.py, and scripts/test-resume-finisher.sh in PACKING_LIST.txt before the final rebuild.
+
+## 2026-10-06: skill-receipt mechanism (root 1.3.0)
+
+**Friction:** dogfood agent ran resume tailoring without loading resume-tailor
+and asked the buyer where the render script is, instead of reading step 8
+(which names `scripts/lib/render_resume.py`). Morning runs worked because the
+skill happened to be in context; the afternoon run failed because it was not.
+The agent later admitted: "I worked from the summary and context, but I never
+opened the skill." Skills are passive files; nothing forces a load. A second
+gap: the subagent's handoff said "render + density check" (a nickname), so
+the main agent resumed with no skill reference.
+
+**Fix:** `scripts/kit` CLI with four commands. `kit start <skill>` prints the
+SKILL.md and writes `.kit/active-skill.json` (skill name, sha256 of SKILL.md,
+timestamp). `kit step <n> done` logs progress. `kit handoff` validates the
+next step against the real step headings in SKILL.md and rejects nicknames.
+`kit resume` reprints the skill from the next step onward and refreshes the
+receipt. `scripts/lib/kit_guard.py` provides `require_skill(name, step)`,
+wired into render_resume.py (resume-tailor step 8), job-sweep.py
+(job-sourcing step 1), and job-capture.py (job-sourcing step 2): without a
+valid receipt (exists, name matches, sha matches, <6h old) the script exits
+with `BLOCKED: run 'kit start <skill>' and follow step <n>.` SKILL.md gains a
+work-to-skill table; resume-tailor step 8 and job-sourcing steps 1-2 carry a
+one-line `kit start` pointer; `references/handoff-schema.json` defines the
+handoff file. Suite: 461 passed (7 new mechanism tests), 0 failed.

@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""kit: skill-receipt CLI for the AI Job Search Agent.
+
+Mechanism: the agent must load a skill before running its scripts.
+`kit start <skill>` prints the SKILL.md and writes a receipt.
+`kit step <n> done` logs a completed step against the receipt.
+`kit handoff` writes a validated handoff file for subagent->main-agent transfer.
+`kit resume <handoff>` reprints the skill from the next step and refreshes the receipt.
+Kit scripts refuse to run without a valid receipt (see lib/kit_guard.py).
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+
+RECEIPT_DIRNAME = ".kit"
+RECEIPT_NAME = "active-skill.json"
+RECEIPT_MAX_AGE = 6 * 3600
+
+
+def find_kit_root(start=None):
+    d = os.path.abspath(start or os.environ.get("KIT_ROOT") or os.getcwd())
+    while True:
+        if os.path.isdir(os.path.join(d, "skills")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def skill_path(root, skill):
+    return os.path.join(root, "skills", skill, "SKILL.md")
+
+
+def sha_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        h.update(f.read())
+    return h.hexdigest()
+
+
+def receipt_path(root):
+    return os.path.join(root, RECEIPT_DIRNAME, RECEIPT_NAME)
+
+
+def read_receipt(root):
+    p = receipt_path(root)
+    if not os.path.isfile(p):
+        return None
+    try:
+        return json.load(open(p))
+    except Exception:
+        return None
+
+
+def valid_receipt(root, skill=None):
+    r = read_receipt(root)
+    if not r:
+        return None
+    if skill and r.get("skill") != skill:
+        return None
+    sp = skill_path(root, r.get("skill", ""))
+    if not os.path.isfile(sp):
+        return None
+    if r.get("skill_sha") != sha_of(sp):
+        return None
+    if time.time() - r.get("started_at", 0) > RECEIPT_MAX_AGE:
+        return None
+    return r
+
+
+def write_receipt(root, skill, current_step=None):
+    os.makedirs(os.path.join(root, RECEIPT_DIRNAME), exist_ok=True)
+    r = {
+        "skill": skill,
+        "skill_sha": sha_of(skill_path(root, skill)),
+        "started_at": int(time.time()),
+        "current_step": current_step,
+    }
+    with open(receipt_path(root), "w") as f:
+        json.dump(r, f, indent=1)
+    return r
+
+
+def cmd_start(args):
+    root = find_kit_root(args.kit_root)
+    if not root:
+        print("kit: cannot find kit root (no skills/ ancestor)", file=sys.stderr)
+        return 1
+    sp = skill_path(root, args.skill)
+    if not os.path.isfile(sp):
+        print(f"kit: no such skill: {args.skill}", file=sys.stderr)
+        return 1
+    print(open(sp).read())
+    write_receipt(root, args.skill)
+    print(f"\n[kit] receipt written for skill '{args.skill}'", file=sys.stderr)
+    return 0
+
+
+def cmd_step(args):
+    root = find_kit_root(args.kit_root)
+    if not root:
+        print("kit: cannot find kit root", file=sys.stderr)
+        return 1
+    r = valid_receipt(root)
+    if not r:
+        print("kit: no valid skill receipt. Run 'kit start <skill>' first.",
+              file=sys.stderr)
+        return 1
+    r["current_step"] = args.n
+    r["steps_done"] = sorted(set(r.get("steps_done", []) + [args.n]))
+    with open(receipt_path(root), "w") as f:
+        json.dump(r, f, indent=1)
+    print(f"[kit] step {args.n} logged for skill '{r['skill']}'", file=sys.stderr)
+    return 0
+
+
+def step_headings(root, skill):
+    sp = skill_path(root, skill)
+    headings = {}
+    for line in open(sp):
+        m = re.match(r"^## Step (\d+):\s*(.+?)\s*$", line)
+        if m:
+            headings[int(m.group(1))] = m.group(2)
+            continue
+        m = re.match(r"^(\d+)\.\s+\*\*(.+?)\*\*", line)
+        if m:
+            headings[int(m.group(1))] = m.group(2)
+    return headings
+
+
+def cmd_handoff(args):
+    root = find_kit_root(args.kit_root)
+    if not root:
+        print("kit: cannot find kit root", file=sys.stderr)
+        return 1
+    sp = skill_path(root, args.skill)
+    if not os.path.isfile(sp):
+        print(f"kit: no such skill: {args.skill}", file=sys.stderr)
+        return 1
+    headings = step_headings(root, args.skill)
+    m = re.match(r"^\s*(\d+)\s*:\s*(.+?)\s*$", args.next_step)
+    if not m:
+        print(f"kit: --next-step must be '<n>: <exact heading>', got: {args.next_step}",
+              file=sys.stderr)
+        return 1
+    n, heading = int(m.group(1)), m.group(2)
+    if n not in headings or headings[n] != heading:
+        print(f"kit: next_step does not match a real step heading.", file=sys.stderr)
+        print("kit: valid headings for skill '%s':" % args.skill, file=sys.stderr)
+        for k in sorted(headings):
+            print(f"kit:   {k}: {headings[k]}", file=sys.stderr)
+        return 1
+    missing = [a for a in args.artifacts if not os.path.exists(a)]
+    if missing:
+        print(f"kit: artifact paths do not exist: {missing}", file=sys.stderr)
+        return 1
+    handoff = {
+        "skill": args.skill,
+        "skill_sha": sha_of(sp),
+        "completed_step": args.completed_step,
+        "next_step": f"{n}: {heading}",
+        "next_step_number": n,
+        "artifacts": args.artifacts,
+        "created_at": int(time.time()),
+    }
+    out = args.out or os.path.join(
+        root, ".kit", f"handoff-{args.skill}-{int(time.time())}.json")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w") as f:
+        json.dump(handoff, f, indent=1)
+    print(out)
+    return 0
+
+
+def cmd_resume(args):
+    root = find_kit_root(args.kit_root)
+    if not root:
+        print("kit: cannot find kit root", file=sys.stderr)
+        return 1
+    try:
+        handoff = json.load(open(args.handoff_file))
+    except Exception as e:
+        print(f"kit: cannot read handoff file: {e}", file=sys.stderr)
+        return 1
+    skill = handoff.get("skill")
+    sp = skill_path(root, skill)
+    if not os.path.isfile(sp):
+        print(f"kit: no such skill: {skill}", file=sys.stderr)
+        return 1
+    if handoff.get("skill_sha") != sha_of(sp):
+        print("kit: handoff skill_sha does not match SKILL.md on disk; "
+              "skill changed since handoff. Run 'kit start %s' to re-read." % skill,
+              file=sys.stderr)
+        return 1
+    missing = [a for a in handoff.get("artifacts", []) if not os.path.exists(a)]
+    if missing:
+        print(f"kit: handoff artifacts missing: {missing}", file=sys.stderr)
+        return 1
+    n = handoff.get("next_step_number")
+    lines = open(sp).read().splitlines(keepends=True)
+    start = 0
+    for i, line in enumerate(lines):
+        if re.match(rf"^## Step {n}:\s*", line) or re.match(rf"^{n}\.\s+\*\*", line):
+            start = i
+            break
+    print("".join(lines[start:]))
+    write_receipt(root, skill, current_step=n)
+    print(f"\n[kit] resumed skill '{skill}' at step {n}", file=sys.stderr)
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="kit")
+    ap.add_argument("--kit-root", default=None)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("start", help="print SKILL.md and write a receipt")
+    s.add_argument("skill")
+    s.set_defaults(fn=cmd_start)
+
+    s = sub.add_parser("step", help="log a completed step")
+    s.add_argument("n", type=int)
+    s.add_argument("done", help="must be the word 'done'")
+    s.set_defaults(fn=cmd_step)
+
+    s = sub.add_parser("handoff", help="write a validated handoff file")
+    s.add_argument("--skill", required=True)
+    s.add_argument("--completed-step", type=int, required=True)
+    s.add_argument("--next-step", required=True)
+    s.add_argument("--artifacts", nargs="*", default=[])
+    s.add_argument("--out", default=None)
+    s.set_defaults(fn=cmd_handoff)
+
+    s = sub.add_parser("resume", help="resume from a handoff file")
+    s.add_argument("handoff_file")
+    s.set_defaults(fn=cmd_resume)
+
+    args = ap.parse_args()
+    if getattr(args, "cmd", None) == "step" and args.done != "done":
+        print("kit: usage: kit step <n> done", file=sys.stderr)
+        return 1
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

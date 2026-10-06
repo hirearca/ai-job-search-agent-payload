@@ -4,6 +4,11 @@
 # Run from the kit root:  bash scripts/test-kit.sh
 # Exit 0 = everything the kit controls works. Any failure prints what broke.
 set -u
+# Skill-receipt guard bypass for functional tests: the scripts under test
+# refuse to run without a valid `kit start` receipt. The mechanism itself
+# is tested separately in section 13. Functional tests below exercise the
+# scripts' own behavior, not the guard.
+export KIT_TEST_MODE=1
 KIT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
@@ -2811,7 +2816,7 @@ grep -qi "Match by company AND title" "$KIT/skills/inbox-watch/SKILL.md" \
 # authority. Root hard rule 10 and inbox-watch 1.9.0 close it.)
 grep -qi "The kit runs on the buyer's machine, using only the buyer's accounts" "$KIT/SKILL.md" \
   && grep -qi "never import outside tooling into the pack" "$KIT/SKILL.md" \
-  && grep -qi 'version: "1.2.3"' "$KIT/SKILL.md" \
+  && grep -qi 'version: "1.3.0"' "$KIT/SKILL.md" \
   && grep -qi "Buyer-machine only" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "No personal setup" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "is pack authority" "$KIT/skills/inbox-watch/SKILL.md" \
@@ -2944,7 +2949,7 @@ grep -q '"stage"' "$KIT/references/role-schema.json" \
   && grep -q 'never `status`' "$KIT/skills/application-submit/SKILL.md" \
   && grep -q "flip it to \`applied\` with the hub's \`editrole\` action" "$KIT/skills/application-submit/SKILL.md" \
   && grep -q 'version: "1.3.0"' "$KIT/skills/application-submit/SKILL.md" \
-  && grep -q 'version: "1.2.3"' "$KIT/SKILL.md" \
+  && grep -q 'version: "1.3.0"' "$KIT/SKILL.md" \
   && ok "pipeline-stage contract: stage enum in schema, validator pins it, submit flips both surfaces" \
   || bad "pipeline-stage contract missing"
 
@@ -2983,9 +2988,71 @@ grep -qi "5b. Submit-time email verification" "$KIT/skills/application-submit/SK
   && grep -qi "Never ask the buyer to paste a code the agent can reach itself" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "restart the submission from the beginning rather than retrying the dead code" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi 'version: "1.3.0"' "$KIT/skills/application-submit/SKILL.md" \
-  && grep -qi 'version: "1.2.3"' "$KIT/SKILL.md" \
+  && grep -qi 'version: "1.3.0"' "$KIT/SKILL.md" \
   && ok "application-submit 1.3.0: submit-time email verification code procedure" \
   || bad "application-submit: submit-time verification code procedure missing"
+
+# 2026-10-06: skill-receipt mechanism. The dogfood agent ran resume tailoring
+# without loading resume-tailor and asked the buyer where the render script
+# is, instead of reading step 8. `kit start` writes a receipt; kit scripts
+# refuse without one; `kit handoff` validates the next step against real
+# headings; `kit resume` reprints from that step.
+# (Uses a scratch kit root so KIT_TEST_MODE stays off for these checks.)
+MK="$T/mech-kit"
+mkdir -p "$MK/skills/resume-tailor" "$MK/skills/job-sourcing"
+cp "$KIT/skills/resume-tailor/SKILL.md" "$MK/skills/resume-tailor/SKILL.md"
+cp "$KIT/skills/job-sourcing/SKILL.md" "$MK/skills/job-sourcing/SKILL.md"
+unset KIT_TEST_MODE
+# start prints the skill and writes a receipt
+(cd "$MK" && python3 "$KIT/scripts/kit" start resume-tailor > "$T/skill.txt" 2>/dev/null) \
+  && grep -q "Render" "$T/skill.txt" \
+  && [ -f "$MK/.kit/active-skill.json" ] \
+  && ok "kit start prints skill and writes receipt" \
+  || bad "kit start"
+# render refuses without a receipt
+rm -rf "$MK/.kit"
+(cd "$MK" && python3 "$KIT/scripts/lib/render_resume.py" /dev/null /dev/null 2>&1) \
+  | grep -q "BLOCKED: run 'kit start resume-tailor' and follow step 8" \
+  && ok "render_resume.py refuses without receipt" \
+  || bad "render_resume.py guard"
+# render proceeds past the guard with a receipt (fails later on bad input, not BLOCKED)
+(cd "$MK" && python3 "$KIT/scripts/kit" start resume-tailor >/dev/null 2>&1 \
+  && PYTHONPATH="$KIT/scripts/lib:$PYTHONPATH" python3 "$KIT/scripts/lib/render_resume.py" /dev/null /dev/null 2>&1) \
+  | grep -qv "BLOCKED" \
+  && ok "render_resume.py runs with receipt" \
+  || bad "render_resume.py with receipt"
+# handoff rejects a nickname next_step
+(cd "$MK" && touch a.json && python3 "$KIT/scripts/kit" handoff --skill resume-tailor \
+  --completed-step 7 --next-step "render + density check" --artifacts a.json 2>&1) \
+  | grep -q "must be '<n>: <exact heading>'" \
+  && ok "kit handoff rejects nickname next_step" \
+  || bad "kit handoff nickname"
+# handoff accepts a real heading and resume reprints from that step
+HF=$(cd "$MK" && python3 "$KIT/scripts/kit" handoff --skill resume-tailor \
+  --completed-step 7 --next-step "8: Render" --artifacts a.json 2>/dev/null)
+[ -f "$HF" ] \
+  && (cd "$MK" && python3 "$KIT/scripts/kit" resume "$HF" 2>/dev/null | head -1 | grep -q "8. \*\*Render\*\*") \
+  && ok "kit handoff + resume round-trip" \
+  || bad "kit handoff/resume"
+# handoff validates against the schema
+python3 - "$KIT/references/handoff-schema.json" "$HF" <<'PYEOF' 2>/dev/null \
+  && ok "handoff file validates against schema" \
+  || bad "handoff schema"
+import json, sys
+schema = json.load(open(sys.argv[1]))
+doc = json.load(open(sys.argv[2]))
+for k in schema["required"]:
+    assert k in doc, f"missing {k}"
+import re
+assert re.match(r"^\d+:\s*.+", doc["next_step"]), "next_step pattern"
+PYEOF
+# stale sha (skill edited after receipt) blocks
+(cd "$MK" && echo "# edit" >> skills/resume-tailor/SKILL.md \
+  && PYTHONPATH="$KIT/scripts/lib:$PYTHONPATH" python3 "$KIT/scripts/lib/render_resume.py" /dev/null /dev/null 2>&1) \
+  | grep -q "BLOCKED" \
+  && ok "guard blocks on stale skill sha" \
+  || bad "guard stale sha"
+export KIT_TEST_MODE=1
 
 echo "---"
 echo "$pass passed, $fail failed"

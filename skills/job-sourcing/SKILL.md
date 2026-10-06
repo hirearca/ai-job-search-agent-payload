@@ -16,6 +16,8 @@ For each pattern, do two things. First, write it into the run's sweep report und
 
 ## Step 1: Sweep (LinkedIn + Adzuna)
 
+Run `kit start job-sourcing` first if you have not already in this session.
+
 **Announce the scan first.** Before anything else, send the buyer one line: "On it, going through today's jobs now. I'll ping you when the brief is ready." One announcement per scan, never per subagent, never per retry. Then run everything below without further buyer chatter.
 
 One command runs the whole scan. It reads the buyer's `universe_titles`, requirements, country, and Adzuna key from `config.json`, searches LinkedIn's guest endpoint (no login, no key) and Adzuna inside the request budget, applies the title pre-filter and the location gate, and writes the report:

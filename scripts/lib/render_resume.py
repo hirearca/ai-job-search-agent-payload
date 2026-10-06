@@ -672,6 +672,11 @@ def render(blocks, pagesize, dest, _rebalanced=False):
 
 
 def main(argv):
+    try:
+        from kit_guard import require_skill
+        require_skill("resume-tailor", step=8)
+    except ImportError:
+        pass  # script copied outside the kit (e.g., test fixture); no receipt to check
     pagesize = "Letter"
     args = [a for a in argv[1:] if not a.startswith("--")]
     for a in argv[1:]:

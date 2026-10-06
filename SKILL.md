@@ -1,6 +1,6 @@
 ---
 name: ai-job-search-agent
-version: "1.2.3"
+version: "1.3.0"
 description: "Your AI job search agent. Runs the daily hunt: scans new postings, scores fit against your profile, builds your apply list, tailors each resume, watches your inbox, and preps you for interviews. You approve every application. It does the work."
 ---
 
@@ -72,6 +72,23 @@ Ten lines that never bend. Each names the gate that enforces it; the owning skil
 - `skills/job-sourcing/SKILL.md` - daily scan, dedupe, scoring, ranked list.
 - `skills/morning-brief/SKILL.md` - the daily brief and apply/decline review.
 - `skills/resume-tailor/SKILL.md` - tailored resume per approved role.
+
+## Work-to-skill table
+
+Before starting any phase, run `kit start <skill>` for the owning skill.
+The kit's scripts refuse to run without a valid receipt (see
+`scripts/lib/kit_guard.py`). When resuming from a subagent handoff, use
+`kit resume <handoff-file>`.
+
+| Work | Skill | Key script step |
+|---|---|---|
+| Scan for roles | job-sourcing | Step 1 (sweep), Step 2 (capture) |
+| Tailor a resume | resume-tailor | Step 8 (render) |
+| Finish a resume | resume-finisher | finisher checks |
+| Submit an application | application-submit | form fill, receipt |
+| Morning/evening brief | morning-brief / evening-brief | tracker rebuild |
+| Inbox triage | inbox-watch | receipt verification |
+| Career KB work | career-kb | bank_gate validation |
 - `skills/resume-finisher/SKILL.md` - the last 20%: active finishing pass over each tailored resume, gap ledger, daily close via the morning brief.
 - `skills/application-submit/SKILL.md` - submits approved packages: owns the answer bank, fills employer forms in the browser, verifies receipts, stops at anything it cannot answer honestly.
 - `skills/inbox-watch/SKILL.md` - inbox triage inside the two daily briefs, receipt verification. The immediate flag on interview requests and offers is implemented by the hub-watch.
