@@ -2804,11 +2804,12 @@ grep -qi "Match by company AND title" "$KIT/skills/inbox-watch/SKILL.md" \
 # scripts rule covered ad-hoc scripts but never drew the buyer-machine
 # boundary, and the agent imported the seller's personal skill as pack
 # authority. Root hard rule 10 and inbox-watch 1.9.0 close it.)
-grep -qi "The kit runs on the buyer's machine, never the seller's" "$KIT/SKILL.md" \
-  && grep -qi "never import the operator's tooling into the pack" "$KIT/SKILL.md" \
+grep -qi "The kit runs on the buyer's machine, using only the buyer's accounts" "$KIT/SKILL.md" \
+  && grep -qi "never import outside tooling into the pack" "$KIT/SKILL.md" \
   && grep -qi 'version: "1.2.1"' "$KIT/SKILL.md" \
   && grep -qi "Buyer-machine only" "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi "is not pack authority" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "No personal setup" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "is pack authority" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "the step stays blocked and reported plainly" "$KIT/skills/inbox-watch/SKILL.md" \
   && ok "root 1.2.1 / inbox-watch 1.10.0: buyer-machine boundary rule" \
   || bad "root 1.2.1 / inbox-watch 1.10.0: buyer-machine boundary rule missing"

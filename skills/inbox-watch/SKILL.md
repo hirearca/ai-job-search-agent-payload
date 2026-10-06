@@ -83,13 +83,12 @@ touch any other mailbox. Voice follows `references/buyer-voice.md`.
   an invitation to invent a new auth flow.
 - **Buyer-machine only.** The connector procedure above is the only
   inbox path because it runs on the buyer's machine. Never propose or
-  write a pack change that reads mail through the seller's or
-  operator's personal infrastructure: their Mac, SSH bridges, personal
-  mail scripts, keychain, or secret store. The seller's personal setup
-  (their own skills, their own Mac-side bridges) is not pack authority
-  and never overrides these account rules. If the connector cannot be
-  completed, the step stays blocked and reported plainly; a fix that
-  only works on the seller's machines is not a fix.
+  write a pack change that reads mail through infrastructure the buyer
+  does not own: another person's computer, a remote bridge, personal
+  mail scripts, or someone else's secret store. No personal setup
+  is pack authority, and none overrides these account rules. If the
+  connector cannot be completed, the step stays blocked and reported plainly;
+  a fix that only works on someone else's machines is not a fix.
 - **If the buyer volunteers a credential on their own** (an app password
   or secret pasted into chat unasked; never ask for one): do not ignore
   it, and do not push the connector form again as though it was never
