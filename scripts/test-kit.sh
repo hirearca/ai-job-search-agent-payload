@@ -2744,6 +2744,23 @@ grep -qi "A failed connection to anything of the buyer's is your fault" "$KIT/SK
   && ok "charter: buyer-side connection failures are the agent's fault, never the buyer's device" \
   || bad "charter: fault-ownership rule missing"
 
+# 56. Rejection questions are answered from the skill, never invented
+# (dogfood 2026-10-05: Malanga asked "how are you gonna periodically track
+# those? It's not in the pack is it?" about a rejection email. The dogfood
+# agent answered "You're right, it's not in the pack", proposed inventing a
+# rejection bucket, and moving the inbox leg to a hand-rolled IMAP connection,
+# though this skill already had the Automatic rejection bucket, the
+# 15-minute hub-watch inbox leg, and a ban on hand-rolled mail scripts. The
+# skill now pins the answer-from-skill rule, and its description no longer
+# claims "hourly" against the twice-daily cadence.)
+grep -qi "Answer from this skill, never from memory" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "Never tell the buyer rejections are not in the pack" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "Never move the inbox leg to a different mailbox on the fly" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi 'version: "1.6.0"' "$KIT/skills/inbox-watch/SKILL.md" \
+  && ! grep -qi "Hourly inbox triage" "$KIT/skills/inbox-watch/SKILL.md" \
+  && ok "inbox-watch: rejection questions answered from the skill" \
+  || bad "inbox-watch: rejection answer-from-skill rule missing"
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

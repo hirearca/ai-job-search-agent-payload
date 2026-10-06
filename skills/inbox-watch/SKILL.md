@@ -1,7 +1,7 @@
 ---
 name: inbox-watch
-version: "1.5.0"
-description: "Hourly inbox triage on the dedicated job-search mailbox. Sorts confirmations, rejections, recruiter outreach, and interview requests; verifies application receipts; surfaces anything needing the buyer."
+version: "1.6.0"
+description: "Inbox triage on the dedicated job-search mailbox. Sorts confirmations, rejections, recruiter outreach, and interview requests; verifies application receipts; surfaces anything needing the buyer."
 ---
 
 # Inbox Watch
@@ -86,6 +86,23 @@ touch any other mailbox. Voice follows `references/buyer-voice.md`.
 - **Noise**: newsletters, job alerts, marketing. File or delete per the buyer's folder rules, never surface.
 
 File automated messages into their folders silently. Messages needing human judgment stay visible, and the buyer gets notified.
+
+## How to answer "how are rejections tracked"
+
+Answer from this skill, never from memory. Rejections ARE tracked, and the
+bucket is named **Automatic rejection** above: every rejection email is marked
+read, filed in `Ai Job Search`, and the role's outcome is marked in the
+tracker (`applied` -> `decision`, `interviewing` -> `decision`). Scans happen
+on two loops: the hub-watch inbox leg runs every 15 minutes, 07:00-23:00 in
+the buyer's timezone, classifying per the buckets above; the morning and
+evening briefs triage everything the leg has not already handled.
+
+Never tell the buyer rejections are not in the pack. Never say they go
+silent. Never propose "adding a rejection bucket": it already exists.
+Never move the inbox leg to a different mailbox on the fly: the dedicated
+job-search inbox in `config.json` is the only mailbox, reached only through
+the account and connector rules above. A non-Gmail inbox goes through the
+custom-connector procedure, never a hand-rolled script.
 
 ## Folder rules
 
