@@ -2811,13 +2811,13 @@ grep -qi "Match by company AND title" "$KIT/skills/inbox-watch/SKILL.md" \
 # authority. Root hard rule 10 and inbox-watch 1.9.0 close it.)
 grep -qi "The kit runs on the buyer's machine, using only the buyer's accounts" "$KIT/SKILL.md" \
   && grep -qi "never import outside tooling into the pack" "$KIT/SKILL.md" \
-  && grep -qi 'version: "1.2.2"' "$KIT/SKILL.md" \
+  && grep -qi 'version: "1.2.3"' "$KIT/SKILL.md" \
   && grep -qi "Buyer-machine only" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "No personal setup" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "is pack authority" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "the step stays blocked and reported plainly" "$KIT/skills/inbox-watch/SKILL.md" \
-  && ok "root 1.2.2 / inbox-watch 1.10.0: buyer-machine boundary rule" \
-  || bad "root 1.2.2 / inbox-watch 1.10.0: buyer-machine boundary rule missing"
+  && ok "root 1.2.3 / inbox-watch 1.10.0: buyer-machine boundary rule" \
+  || bad "root 1.2.3 / inbox-watch 1.10.0: buyer-machine boundary rule missing"
 
 # 60. Connector-page failure recovery (dogfood 2026-10-06: the Secure
 # Vault custom-connector page failed with a bare "Something went wrong"
@@ -2860,8 +2860,8 @@ grep -qi "never fan out one background worker per role" "$KIT/skills/application
 # as a last resort once you've exhausted all auto options".)
 grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "Want me to hand you the resume and link so you can submit manually" "$KIT/skills/application-submit/SKILL.md" \
-  && grep -qi 'version: "1.2.0"' "$KIT/skills/application-submit/SKILL.md" \
-  && ok "application-submit 1.2.0: manual handoff package last resort" \
+  && grep -qi 'version: "1.3.0"' "$KIT/skills/application-submit/SKILL.md" \
+  && ok "application-submit 1.3.0: manual handoff package last resort" \
   || bad "application-submit: manual handoff package rule missing"
 
 # 63. Main-agent review gate before hub publish (dogfood 2026-10-05:
@@ -2936,15 +2936,15 @@ grep -qi "Overdue review escalation (the gate has no timeout)" "$KIT/skills/job-
 # card's status. The pack now defines one field: role.json `stage`, schema
 # enum, pipeline state excluded from field_provenance, written at submit time
 # in both surfaces (tracker record + hub card via editrole). application-submit
-# 1.2.0; root 1.2.2.)
+# 1.3.0; root 1.2.3.)
 grep -q '"stage"' "$KIT/references/role-schema.json" \
   && grep -q '"new","up_next","applied","interviewing","decision","withdrawn"' "$KIT/references/role-schema.json" \
   && grep -q 'enum_check("stage"' "$KIT/scripts/lib/role_schema.py" \
   && grep -q '"stage": "applied"' "$KIT/skills/application-submit/SKILL.md" \
   && grep -q 'never `status`' "$KIT/skills/application-submit/SKILL.md" \
   && grep -q "flip it to \`applied\` with the hub's \`editrole\` action" "$KIT/skills/application-submit/SKILL.md" \
-  && grep -q 'version: "1.2.0"' "$KIT/skills/application-submit/SKILL.md" \
-  && grep -q 'version: "1.2.2"' "$KIT/SKILL.md" \
+  && grep -q 'version: "1.3.0"' "$KIT/skills/application-submit/SKILL.md" \
+  && grep -q 'version: "1.2.3"' "$KIT/SKILL.md" \
   && ok "pipeline-stage contract: stage enum in schema, validator pins it, submit flips both surfaces" \
   || bad "pipeline-stage contract missing"
 
@@ -2968,6 +2968,24 @@ grep -qi "Also compare this sweep's own fresh captures by JD hash" "$KIT/skills/
   && grep -qi 'version: "1.7.0"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.7.0: within-sweep JD-hash repost dedupe" \
   || bad "job-sourcing: within-sweep repost dedupe missing"
+
+# 68. Submit-time email verification code procedure (dogfood 2026-10-06: The
+# Kitchen Greenhouse submission demanded an email verification code at submit
+# time. The code expired, the form had no resend control, and the agent asked
+# the buyer to paste the code from email instead of pulling it from the
+# mailbox (three buyer turns of friction). The pack's code-pull instruction
+# lived only in the account-creation step, so the submit path had no
+# procedure. application-submit 1.3.0 adds it: pull first from all folders
+# incl. spam, freshest code only, fresh send or full restart on expiry, never
+# ask the buyer for a code the agent can reach itself; root 1.2.3.)
+grep -qi "5b. Submit-time email verification" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "pull the code from the buyer's connected job-search mailbox first" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "Never ask the buyer to paste a code the agent can reach itself" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "restart the submission from the beginning rather than retrying the dead code" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi 'version: "1.3.0"' "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi 'version: "1.2.3"' "$KIT/SKILL.md" \
+  && ok "application-submit 1.3.0: submit-time email verification code procedure" \
+  || bad "application-submit: submit-time verification code procedure missing"
 
 echo "---"
 echo "$pass passed, $fail failed"
