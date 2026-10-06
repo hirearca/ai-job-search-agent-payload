@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.7.0"
+version: "1.7.1"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 outputs:
   - "{kit}/ranked-list-*.json"  # Step 7
@@ -103,6 +103,14 @@ Then apply the reading-pass filters:
 - **Pay not stated**: keep the role, flagged "pay not stated". Missing pay is not a drop; the buyer decides with eyes open.
 
 Dropped roles are recorded with their reason in the sweep report. Nothing is silently discarded.
+
+Then validate every reading-pass output mechanically before it moves downstream:
+
+```
+python3 scripts/lib/reading_gate.py validate-reading reading-<id>.json config.json
+```
+
+`reading-<id>.json` is the reading-pass JSON you wrote for the posting (one file per posting, same shape as `references/reading-pass-prompt.md` returns); `config.json` is the buyer's config. A reading that fails the gate (a work-mode mismatch that was not dropped, a drop with no reason, a deal-breaker drop with no verbatim posting sentence, a pay drop when the range top is not below the floor) is re-read from the posting and re-validated. The gate catches contradictions in the reader's own output and contradictions against the buyer's config; it cannot catch a misread (a wrong work_mode that is internally consistent), so sample-check the occasional pass against the posting text yourself. Nothing unvalidated moves downstream.
 
 ## Step 4: Dedupe and carryover (the ledger)
 

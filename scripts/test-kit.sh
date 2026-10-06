@@ -226,6 +226,129 @@ grep -q "provenance" "$KIT/references/bank-judgment-prompt.md" \
   && ok "scoring: provenance labels and estimate cap documented" \
   || bad "scoring: provenance docs missing"
 
+# 6a. Reading gate: the reading-pass output is validated mechanically
+# against the buyer config before scoring. Written as one function so new
+# reading cases land in one place; the function is called exactly once
+# below, inline with the rest of the suite.
+test_reading_gate() {
+  RG="$KIT/scripts/lib/reading_gate.py"
+  cat > "$T/rg_config.json" <<'EOF'
+{"work_modes": ["remote"], "pay_floor": 130000}
+EOF
+  rg_reading() {  # $1=work_mode $2=dropped $3=reason (or NULL) $4=outfile
+    reason="$3"
+    [ "$reason" = "NULL" ] && reason_json=null || reason_json="\"$reason\""
+    cat > "$4" <<EOF
+{"pay": {"min": null, "max": null, "currency": null, "raw_text": null, "source": "inferred"},
+ "work_mode": "$1",
+ "location": {"raw": "Toronto, ON", "city": "Toronto", "region": "ON", "country": "Canada", "is_remote": false},
+ "employment_type": "full-time",
+ "deal_breakers_hit": [],
+ "apply_url_found": null,
+ "summary_2line": "FP&A manager owning the forecast.",
+ "requirements_raw": ["5+ years FP&A"],
+ "drop": {"dropped": $2, "reason": $reason_json}}
+EOF
+  }
+  rg_pay() {  # $1=min $2=max -> reading with stated pay, kept
+    cat > "$3" <<EOF
+{"pay": {"min": $1, "max": $2, "currency": "CAD", "raw_text": "CA\$100,000 to CA\$150,000", "source": "direct"},
+ "work_mode": "remote",
+ "location": {"raw": "Remote", "city": null, "region": null, "country": null, "is_remote": true},
+ "employment_type": "full-time",
+ "deal_breakers_hit": [],
+ "apply_url_found": null,
+ "summary_2line": "FP&A manager owning the forecast.",
+ "requirements_raw": ["5+ years FP&A"],
+ "drop": {"dropped": false, "reason": null}}
+EOF
+  }
+  # (i) valid pass: remote mode for a remote-only buyer, no drop.
+  rg_reading remote false NULL "$T/rg_i.json"
+  python3 "$RG" validate-reading "$T/rg_i.json" "$T/rg_config.json" >/dev/null 2>&1 \
+    && ok "reading gate: valid remote pass" || bad "reading gate valid pass"
+  # (ii) valid work-mode drop: onsite for a remote-only buyer.
+  rg_reading onsite true "work mode" "$T/rg_ii.json"
+  python3 "$RG" validate-reading "$T/rg_ii.json" "$T/rg_config.json" >/dev/null 2>&1 \
+    && ok "reading gate: work-mode drop passes" || bad "reading gate work-mode drop"
+  # (iii) the Atria class: onsite for a remote-only buyer, kept -> FAIL.
+  rg_reading onsite false NULL "$T/rg_iii.json"
+  python3 "$RG" validate-reading "$T/rg_iii.json" "$T/rg_config.json" >/dev/null 2>"$T/rg_iii.err" \
+    && bad "reading gate: Atria-class mismatch should fail" \
+    || { ok "reading gate: Atria-class mismatch rejected"
+         grep -q "In plain terms" "$T/rg_iii.err" \
+           && ok "reading gate: failure explains itself in plain language" \
+           || bad "reading gate plain-language line"; }
+  # (iv) deal-breaker drop with no verbatim sentence -> FAIL.
+  cat > "$T/rg_iv.json" <<'EOF'
+{"pay": {"min": null, "max": null, "currency": null, "raw_text": null, "source": "inferred"},
+ "work_mode": "remote",
+ "location": {"raw": "Toronto, ON", "city": null, "region": null, "country": null, "is_remote": false},
+ "employment_type": "full-time",
+ "deal_breakers_hit": [{"name": "audit roles", "language": ""}],
+ "apply_url_found": null,
+ "summary_2line": "FP&A manager owning the forecast.",
+ "requirements_raw": ["5+ years FP&A"],
+ "drop": {"dropped": true, "reason": "deal-breaker"}}
+EOF
+  python3 "$RG" validate-reading "$T/rg_iv.json" "$T/rg_config.json" >/dev/null 2>&1 \
+    && bad "reading gate: language-less deal-breaker drop should fail" \
+    || ok "reading gate: language-less deal-breaker drop rejected"
+  # a deal-breaker drop WITH the verbatim sentence passes.
+  python3 - "$T/rg_iv.json" > "$T/rg_ivb.json" <<'PYEOF' 2>/dev/null
+import json, sys
+r = json.load(open(sys.argv[1]))
+r["deal_breakers_hit"][0]["language"] = "You will support the annual audit cycle."
+json.dump(r, open(sys.argv[1].replace(".json", "b.json"), "w"))
+PYEOF
+  python3 "$RG" validate-reading "$T/rg_ivb.json" "$T/rg_config.json" >/dev/null 2>&1 \
+    && ok "reading gate: deal-breaker drop with sentence passes" \
+    || bad "reading gate deal-breaker drop with sentence"
+  # (v) pay drop when the range top is NOT below the floor -> FAIL;
+  # a genuine under-floor range passes.
+  rg_pay 100000 150000 "$T/rg_v.json"
+  python3 - "$T/rg_v.json" <<'PYEOF' 2>/dev/null
+import json, sys
+r = json.load(open(sys.argv[1]))
+r["drop"] = {"dropped": True, "reason": "pay"}
+json.dump(r, open(sys.argv[1], "w"))
+PYEOF
+  python3 "$RG" validate-reading "$T/rg_v.json" "$T/rg_config.json" >/dev/null 2>&1 \
+    && bad "reading gate: over-floor pay drop should fail" \
+    || ok "reading gate: over-floor pay drop rejected"
+  rg_pay 90000 110000 "$T/rg_vb.json"
+  python3 - "$T/rg_vb.json" <<'PYEOF' 2>/dev/null
+import json, sys
+r = json.load(open(sys.argv[1]))
+r["drop"] = {"dropped": True, "reason": "pay"}
+json.dump(r, open(sys.argv[1], "w"))
+PYEOF
+  python3 "$RG" validate-reading "$T/rg_vb.json" "$T/rg_config.json" >/dev/null 2>&1 \
+    && ok "reading gate: genuine pay drop passes" || bad "reading gate genuine pay drop"
+  # (vi) dropped with no reason -> FAIL.
+  rg_reading remote true NULL "$T/rg_vi.json"
+  python3 "$RG" validate-reading "$T/rg_vi.json" "$T/rg_config.json" >/dev/null 2>&1 \
+    && bad "reading gate: reasonless drop should fail" \
+    || ok "reading gate: reasonless drop rejected"
+  # (vii) unknown work mode with no drop passes: missing mode is never a drop.
+  rg_reading unknown false NULL "$T/rg_vii.json"
+  python3 "$RG" validate-reading "$T/rg_vii.json" "$T/rg_config.json" >/dev/null 2>&1 \
+    && ok "reading gate: unknown mode kept passes" || bad "reading gate unknown mode"
+  # a work-mode drop for an ACCEPTED mode contradicts the buyer config -> FAIL.
+  rg_reading remote true "work mode" "$T/rg_viii.json"
+  python3 "$RG" validate-reading "$T/rg_viii.json" "$T/rg_config.json" >/dev/null 2>&1 \
+    && bad "reading gate: accepted-mode drop should fail" \
+    || ok "reading gate: accepted-mode drop rejected"
+  # job-sourcing Step 3 names the mechanical gate and the unvalidated rule.
+  grep -q "reading_gate.py validate-reading" "$KIT/skills/job-sourcing/SKILL.md" \
+    && grep -q "Nothing unvalidated moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
+    && ok "job-sourcing Step 3 wires in the reading gate" \
+    || bad "job-sourcing reading-gate wiring"
+  grep -q 'version: "1.7.1"' "$KIT/skills/job-sourcing/SKILL.md" \
+    && ok "job-sourcing version bumped to 1.7.1" || bad "job-sourcing version bump"
+}
+test_reading_gate
+
 # 7. Wording gate: clean edits pass, phantom numbers go to repair.
 cat > "$T/word_good.json" <<'EOF'
 {"schema_version": 1, "headline": "Finance leader turning analysis into revenue growth",
@@ -2877,7 +3000,7 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
 grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.7.0"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.7.1"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.6.0: main-agent review gate before hub publish" \
   || bad "job-sourcing: review gate missing"
 
@@ -2970,7 +3093,7 @@ grep -qi "omitted, never sent as null" "$KIT/references/hub-design.md" \
 # reposts, never score them blind. job-sourcing 1.7.0.)
 grep -qi "Also compare this sweep's own fresh captures by JD hash" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never score all of them blind" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.7.0"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.7.1"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.7.0: within-sweep JD-hash repost dedupe" \
   || bad "job-sourcing: within-sweep repost dedupe missing"
 
