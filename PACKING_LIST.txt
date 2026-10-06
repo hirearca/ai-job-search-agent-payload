@@ -27,6 +27,7 @@ scripts/kit
 scripts/job-sweep.py
 scripts/build-tracker.py
 scripts/outcome-review.py
+scripts/lib/assemble_resume.py
 scripts/lib/bank_gate.py
 scripts/lib/dedupe.js
 scripts/lib/finisher.py
@@ -38,6 +39,7 @@ scripts/lib/request-pacer.js
 scripts/lib/request_budget.py
 scripts/lib/role_schema.py
 scripts/lib/title_domain.py
+scripts/test-assemble-resume.sh
 scripts/test-kit.sh
 scripts/test-resume-finisher.sh
 skills/career-kb/SKILL.md
