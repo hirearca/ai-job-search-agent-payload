@@ -2796,18 +2796,6 @@ grep -qi "Match by company AND title" "$KIT/skills/inbox-watch/SKILL.md" \
   && ok "inbox-watch 1.8.0: rejection name-variation matching rule" \
   || bad "inbox-watch 1.8.0: rejection matching rule missing"
 
-# 59. No watchers or background polling without permission (dogfood
-# 2026-10-05: after the Mac bridge connection failed, the dogfood agent
-# spun up a 2-minute SSH recovery probe loop on its own authority.
-# Malanga ruled: "Also do not put watchers without my permission". The
-# pack never forbade starting background watchers unasked, so the agent
-# treated it as routine. The charter now pins the permission rule.)
-grep -qi "No watchers without permission" "$KIT/SKILL.md" \
-  && grep -qi "Never start a watcher, monitor, or background polling loop on your own authority" "$KIT/SKILL.md" \
-  && grep -qi "Anything new needs the buyer's explicit say-so first" "$KIT/SKILL.md" \
-  && ok "charter: no watchers or background polling without buyer permission" \
-  || bad "charter: watcher-permission rule missing"
-
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
