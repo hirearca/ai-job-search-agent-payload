@@ -2948,6 +2948,15 @@ grep -q '"stage"' "$KIT/references/role-schema.json" \
   && ok "pipeline-stage contract: stage enum in schema, validator pins it, submit flips both surfaces" \
   || bad "pipeline-stage contract missing"
 
+# 66. addrole optional-field null rule (dogfood 2026-10-05 topup7: the first
+# addrole attempt sent null companyFacts/roleFacts and the hub rejected it;
+# the retry with the fields omitted succeeded. The addrole contract now says
+# pass only the named fields; optional string fields with no value are
+# omitted, never null.)
+grep -qi "omitted, never sent as null" "$KIT/references/hub-design.md" \
+  && ok "addrole contract: omit optional string fields, never null" \
+  || bad "addrole null-field rule missing"
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
