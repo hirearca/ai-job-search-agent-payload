@@ -2811,13 +2811,13 @@ grep -qi "Match by company AND title" "$KIT/skills/inbox-watch/SKILL.md" \
 # authority. Root hard rule 10 and inbox-watch 1.9.0 close it.)
 grep -qi "The kit runs on the buyer's machine, using only the buyer's accounts" "$KIT/SKILL.md" \
   && grep -qi "never import outside tooling into the pack" "$KIT/SKILL.md" \
-  && grep -qi 'version: "1.2.1"' "$KIT/SKILL.md" \
+  && grep -qi 'version: "1.2.2"' "$KIT/SKILL.md" \
   && grep -qi "Buyer-machine only" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "No personal setup" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "is pack authority" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "the step stays blocked and reported plainly" "$KIT/skills/inbox-watch/SKILL.md" \
-  && ok "root 1.2.1 / inbox-watch 1.10.0: buyer-machine boundary rule" \
-  || bad "root 1.2.1 / inbox-watch 1.10.0: buyer-machine boundary rule missing"
+  && ok "root 1.2.2 / inbox-watch 1.10.0: buyer-machine boundary rule" \
+  || bad "root 1.2.2 / inbox-watch 1.10.0: buyer-machine boundary rule missing"
 
 # 60. Connector-page failure recovery (dogfood 2026-10-06: the Secure
 # Vault custom-connector page failed with a bare "Something went wrong"
@@ -2860,8 +2860,8 @@ grep -qi "never fan out one background worker per role" "$KIT/skills/application
 # as a last resort once you've exhausted all auto options".)
 grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "Want me to hand you the resume and link so you can submit manually" "$KIT/skills/application-submit/SKILL.md" \
-  && grep -qi 'version: "1.1.0"' "$KIT/skills/application-submit/SKILL.md" \
-  && ok "application-submit 1.1.0: manual handoff package last resort" \
+  && grep -qi 'version: "1.2.0"' "$KIT/skills/application-submit/SKILL.md" \
+  && ok "application-submit 1.2.0: manual handoff package last resort" \
   || bad "application-submit: manual handoff package rule missing"
 
 # 63. Main-agent review gate before hub publish (dogfood 2026-10-05:
@@ -2925,6 +2925,28 @@ grep -qi "Overdue review escalation (the gate has no timeout)" "$KIT/skills/job-
   && grep -qi 'version: "1.4.0"' "$KIT/skills/hub-watch/SKILL.md" \
   && ok "overdue-review escalation: no auto-publish, REVIEW OVERDUE flag" \
   || bad "overdue-review escalation rule missing"
+
+# 65. Pipeline-stage contract on submit (dogfood 2026-10-05: the agent told
+# Malanga EQ Bank was "still open" after its Oct 4 confirmed submission, and
+# the hub card never showed applied; Malanga asked "Didn't we apply to that
+# already?" / "It's not on the hub". Root cause: the submit playbook named a
+# `status` field the canonical schema never defined and build-tracker.py never
+# read (it reads `stage`), so submitted roles carried no stage at all (two
+# still carried status up_next), and nothing in the playbook flipped the hub
+# card's status. The pack now defines one field: role.json `stage`, schema
+# enum, pipeline state excluded from field_provenance, written at submit time
+# in both surfaces (tracker record + hub card via editrole). application-submit
+# 1.2.0; root 1.2.2.)
+grep -q '"stage"' "$KIT/references/role-schema.json" \
+  && grep -q '"new","up_next","applied","interviewing","decision","withdrawn"' "$KIT/references/role-schema.json" \
+  && grep -q 'enum_check("stage"' "$KIT/scripts/lib/role_schema.py" \
+  && grep -q '"stage": "applied"' "$KIT/skills/application-submit/SKILL.md" \
+  && grep -q 'never `status`' "$KIT/skills/application-submit/SKILL.md" \
+  && grep -q "flip it to \`applied\` with the hub's \`editrole\` action" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -q 'version: "1.2.0"' "$KIT/skills/application-submit/SKILL.md" \
+  && grep -q 'version: "1.2.2"' "$KIT/SKILL.md" \
+  && ok "pipeline-stage contract: stage enum in schema, validator pins it, submit flips both surfaces" \
+  || bad "pipeline-stage contract missing"
 
 echo "---"
 echo "$pass passed, $fail failed"

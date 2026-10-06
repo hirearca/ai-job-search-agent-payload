@@ -229,6 +229,9 @@ def validate_role(role):
     loc = role.get("location") if isinstance(role.get("location"), dict) else {}
     enum_check("location.source", loc.get("source"),
                set(props["location"]["properties"]["source"]["enum"]))
+    stage = role.get("stage")
+    if stage is not None:
+        enum_check("stage", stage, set(props["stage"]["enum"]))
     for field in ("title", "company", "role_id"):
         val = role.get(field)
         if not isinstance(val, str) or not val.strip():

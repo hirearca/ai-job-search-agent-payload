@@ -1,6 +1,6 @@
 ---
 name: ai-job-search-agent
-version: "1.2.1"
+version: "1.2.2"
 description: "Your AI job search agent. Runs the daily hunt: scans new postings, scores fit against your profile, builds your apply list, tailors each resume, watches your inbox, and preps you for interviews. You approve every application. It does the work."
 ---
 
