@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.3.2"
+version: "1.4.0"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 ---
 
@@ -157,11 +157,25 @@ Present **one ranked list**, highest score first, with a **suggested cutoff line
 
 Write the ranked list to `ranked-list-<stamp>.json` in the kit folder: one entry per role with its score, verdict, cutoff position, and canonical fields. The morning brief reads this file; it is the only handoff between the two skills. If the file is missing, the brief stops and says so; the list is never rebuilt from memory.
 
-## Step 8: New roles enter the hub
+## Step 8: Stage new roles (do not publish to hub yet)
 
-Right after the ranked list is written, every role on it with verdict `apply` or `close_match` that is not already in the hub goes in through the hub's `addrole` action, in ranked order, with the full canonical role object. The buyer only ever sees close matches and fits: roles with any other verdict are logged in the ranked list and ledger, never given hub cards, never mentioned to the buyer. Check the count when you are done: hub roles added this scan equals new close-match-or-better ranked entries. A scan that ends with qualifying ranked roles missing from the hub is an incomplete run. Never add a role by editing the artifact directly. Chat is where decisions happen; the hub is where they live.
+After the ranked list is written, every role on it with verdict `apply` or `close_match` that is not already in the hub is written to a staging file `staged-roles-<stamp>.json` in the kit folder, in ranked order, with the full canonical role object. Do NOT call the hub's `addrole` action yet. The staging file is the handoff to the main agent for review. The buyer only ever sees close matches and fits: roles with any other verdict are logged in the ranked list and ledger, never staged, never mentioned to the buyer.
 
-This step runs whether or not a brief follows. On the buyer's work-free days the brief stays silent, but the hub still updates: the silence covers user-facing messages, never the system of record.
+## Step 9: Main-agent review gate (nothing reaches the hub unreviewed)
+
+The main agent reviews every staged role before it enters the hub. This is not optional and is not delegated to the scan worker. Checklist for each staged role:
+
+- **Location:** Must be within the buyer's geography. No relocation unless the buyer explicitly approved it. A Toronto buyer gets Toronto/GTA/remote roles; Montreal, Vancouver, Calgary, etc. are blocked with reason "location".
+- **Title fit:** The title must match the buyer's target titles and level. A "Senior Finance Manager, Surgery Canada" for a Finance Business Partnering buyer is a title mismatch; block with reason "title fit".
+- **Work mode:** Must match the buyer's work-mode requirements (remote/hybrid/onsite per config).
+- **Pay:** Must meet the pay floor. Below floor is blocked with reason "pay".
+- **Deal-breakers:** None of the buyer's named deal-breakers tripped.
+
+Only roles passing all checks get the hub's `addrole` action, in ranked order. Roles failing any check are marked `blocked` with the specific reason, logged in the scan report, and never given hub cards. The buyer never sees blocked roles.
+
+The scan is not complete until the review is done and the hub is updated. A worker's reconciliation report ("expected/added/blocked") is the worker's claim, not the review. The main agent verifies the staged roles independently against this checklist before publishing. A run that leaves an unreviewed role in the hub is an incomplete run.
+
+This step runs whether or not a brief follows. On the buyer's work-free days the brief stays silent, but the hub still updates after review: the silence covers user-facing messages, never the system of record.
 
 Report the reconciliation with three numbers, every run, no exceptions: expected (close_match/apply roles not already in the hub), added, blocked (with the reason for each). If added plus blocked is less than expected, the run is incomplete and the report says so plainly. Never write "hub updated" without these three numbers.
 

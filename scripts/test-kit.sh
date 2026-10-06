@@ -2611,7 +2611,10 @@ grep -qi "Nothing technical ever reaches the buyer" "$KIT/skills/morning-brief/S
   || bad "brief: buyer-ordered format missing from morning-brief"
 
 # 46. hub adds happen in the scan, brief or no brief (buyer order 2026-10-04).
-grep -qi "## Step 8: New roles enter the hub" "$KIT/skills/job-sourcing/SKILL.md" \
+# Updated 2026-10-05 for the review gate: Step 8 stages, Step 9 reviews
+# then publishes. The hub still updates in the scan, brief or no brief.
+grep -qi "## Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "## Step 9: Main-agent review gate" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "whether or not a brief follows" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never the system of record" "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "sourcing: hub adds run in the scan, brief or no brief" \
@@ -2709,8 +2712,10 @@ grep -q "90000" "$T/objkit/tracker.html" \
 # run" instead of owning the hub. Malanga's ruling: the agent is the buyer's
 # career manager, checks everything and silently cleans up the back end after
 # every run; the client only ever sees close matches or fits).
+# Updated 2026-10-05 for the review gate: "never staged" replaces "never
+# given hub cards" (staging is the new pre-hub step).
 grep -qi "The buyer only ever sees close matches and fits" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi "never given hub cards, never mentioned to the buyer" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "never staged, never mentioned to the buyer" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Do this silently in the back end" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Organize before you write" "$KIT/skills/morning-brief/SKILL.md" \
   && grep -qi "The brief is written only after the hub is right" "$KIT/skills/morning-brief/SKILL.md" \
@@ -2858,6 +2863,18 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
   && grep -qi 'version: "1.1.0"' "$KIT/skills/application-submit/SKILL.md" \
   && ok "application-submit 1.1.0: manual handoff package last resort" \
   || bad "application-submit: manual handoff package rule missing"
+
+# 63. Main-agent review gate before hub publish (dogfood 2026-10-05:
+# top-up7 worker published a Montreal role (Newmark, 82) directly to the
+# hub; Malanga: "nothing should reach the client unless you've gone
+# through it". Workers now stage to staged-roles-<stamp>.json; the main
+# agent reviews location/title/work-mode/pay/deal-breakers before addrole.)
+grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.4.0"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "job-sourcing 1.4.0: main-agent review gate before hub publish" \
+  || bad "job-sourcing: review gate missing"
 
 echo "---"
 echo "$pass passed, $fail failed"
