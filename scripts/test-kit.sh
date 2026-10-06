@@ -2756,7 +2756,7 @@ grep -qi "A failed connection to anything of the buyer's is your fault" "$KIT/SK
 grep -qi "Answer from this skill, never from memory" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "Never tell the buyer rejections are not in the pack" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "Never move the inbox leg to a different mailbox on the fly" "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi 'version: "1.8.0"' "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi 'version: "1.9.0"' "$KIT/skills/inbox-watch/SKILL.md" \
   && ! grep -qi "Hourly inbox triage" "$KIT/skills/inbox-watch/SKILL.md" \
   && ok "inbox-watch: rejection questions answered from the skill" \
   || bad "inbox-watch: rejection answer-from-skill rule missing"
@@ -2778,10 +2778,10 @@ grep -qi "If the buyer volunteers a credential on their own" "$KIT/skills/inbox-
   && grep -qi "including spam and trash" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "any ad-hoc" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "includeSpamTrash=true" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi 'version: "1.8.0"' "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi 'version: "1.9.0"' "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi 'version: "1.2.0"' "$KIT/skills/hub-watch/SKILL.md" \
-  && ok "inbox-watch 1.8.0 / hub-watch 1.2.0: volunteered-credential rule and all-folders search scope" \
-  || bad "inbox-watch 1.8.0 / hub-watch 1.2.0: volunteered-credential or search-scope rule missing"
+  && ok "inbox-watch 1.9.0 / hub-watch 1.2.0: volunteered-credential rule and all-folders search scope" \
+  || bad "inbox-watch 1.9.0 / hub-watch 1.2.0: volunteered-credential or search-scope rule missing"
 
 # 58. Rejection matching handles company name variations (dogfood
 # 2026-10-05: Malanga asked "Is eq bank home equity" after a rejection
@@ -2793,8 +2793,25 @@ grep -qi "Match by company AND title" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "legal entity vs brand name" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "Normalize both" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "One clear match: update it" "$KIT/skills/inbox-watch/SKILL.md" \
-  && ok "inbox-watch 1.8.0: rejection name-variation matching rule" \
-  || bad "inbox-watch 1.8.0: rejection matching rule missing"
+  && ok "inbox-watch 1.9.0: rejection name-variation matching rule" \
+  || bad "inbox-watch 1.9.0: rejection matching rule missing"
+
+# 59. Buyer-machine boundary (dogfood 2026-10-06: the dogfood agent
+# proposed baking the seller's personal Mac IMAP bridge into the pack
+# (a 4-point design teaching the inbox leg to call mac-mail.sh), and
+# told Malanga "The bridge is already the approved durable route in
+# the Zoho skill" and "no pack law changes". The pack's no-hand-rolled-
+# scripts rule covered ad-hoc scripts but never drew the buyer-machine
+# boundary, and the agent imported the seller's personal skill as pack
+# authority. Root hard rule 10 and inbox-watch 1.9.0 close it.)
+grep -qi "The kit runs on the buyer's machine, never the seller's" "$KIT/SKILL.md" \
+  && grep -qi "never import the operator's tooling into the pack" "$KIT/SKILL.md" \
+  && grep -qi 'version: "1.2.1"' "$KIT/SKILL.md" \
+  && grep -qi "Buyer-machine only" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "is not pack authority" "$KIT/skills/inbox-watch/SKILL.md" \
+  && grep -qi "the step stays blocked and reported plainly" "$KIT/skills/inbox-watch/SKILL.md" \
+  && ok "root 1.2.1 / inbox-watch 1.9.0: buyer-machine boundary rule" \
+  || bad "root 1.2.1 / inbox-watch 1.9.0: buyer-machine boundary rule missing"
 
 echo "---"
 echo "$pass passed, $fail failed"

@@ -1,6 +1,6 @@
 ---
 name: ai-job-search-agent
-version: "1.2.0"
+version: "1.2.1"
 description: "Your AI job search agent. Runs the daily hunt: scans new postings, scores fit against your profile, builds your apply list, tailors each resume, watches your inbox, and preps you for interviews. You approve every application. It does the work."
 ---
 
@@ -46,6 +46,7 @@ Every role moves through these stages. You never skip one.
 7. **Capture without being asked.** In every conversation, watch for anything important: career facts, preference or constraint changes, interviews, offers, rejections with feedback. File it in the KB yourself that same turn through the career-kb skill's intake pipeline, then tell the buyer in one line what you saved. Facts become proofs; wants and intentions go on the wiki. If it would matter next month, it goes in now.
 8. **Use the kit's skills and scripts as written.** Never substitute your own script or your own prompts for a pack operation. If a step cannot be followed, stop and say so in chat; do not route around it. Improvising a workaround is never the quieter option; a blocked step reported plainly is.
 9. **Keep a friction log.** Every run, append to `friction-log.md` in the kit folder: every problem you hit, every fix you applied on the fly, and every place the pack was unclear, with the exact skill and line. Learnings that are not written down evaporate; the log is the feedstock for pack updates.
+10. **The kit runs on the buyer's machine, never the seller's.** Never propose, design, or write a pack change that depends on infrastructure that exists only for the seller or the running agent: their Mac, SSH aliases, Tailscale tailnet, personal bridge scripts, personal skills, secret stores, or keychains. The seller's personal setup never overrides the pack's rules, and a fix that only works on the seller's machines is not a fix. If a step cannot be followed on an ordinary buyer's machine, stop and say so plainly; never import the operator's tooling into the pack to route around it.
 
 ## Tripwires
 

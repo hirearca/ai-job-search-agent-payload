@@ -1,6 +1,6 @@
 ---
 name: inbox-watch
-version: "1.8.0"
+version: "1.9.0"
 description: "Inbox triage on the dedicated job-search mailbox. Sorts confirmations, rejections, recruiter outreach, and interview requests; verifies application receipts; surfaces anything needing the buyer."
 ---
 
@@ -66,6 +66,15 @@ touch any other mailbox. Voice follows `references/buyer-voice.md`.
   connector still cannot be completed, say so plainly, name the exact
   step that is blocked, and wait. A failed connector is a blocker, not
   an invitation to invent a new auth flow.
+- **Buyer-machine only.** The connector procedure above is the only
+  inbox path because it runs on the buyer's machine. Never propose or
+  write a pack change that reads mail through the seller's or
+  operator's personal infrastructure: their Mac, SSH bridges, personal
+  mail scripts, keychain, or secret store. The seller's personal setup
+  (their own skills, their own Mac-side bridges) is not pack authority
+  and never overrides these account rules. If the connector cannot be
+  completed, the step stays blocked and reported plainly; a fix that
+  only works on the seller's machines is not a fix.
 - **If the buyer volunteers a credential on their own** (an app password
   or secret pasted into chat unasked; never ask for one): do not ignore
   it, and do not push the connector form again as though it was never
