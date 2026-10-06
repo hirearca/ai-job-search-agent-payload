@@ -1119,6 +1119,17 @@ import sys; sys.path.insert(0, '$KIT/scripts/lib')
 from kit_secrets import get_adzuna
 assert get_adzuna('$T2') == ('test-id', 'test-key'), 'adzuna round-trip'
 " && ok "secrets: Adzuna credentials round-trip" || bad "secrets: adzuna broken"
+# 28e. application-submit 1.4.0 password procedure (dogfood 2026-10-06:
+# Coca-Cola portal rejected the generated 20-char password and the agent
+# asked the buyer to set one manually): step 4 reads the form's stated
+# password rules, clears autofill, regenerates with --length to fit, and
+# retries once before asking the buyer.
+grep -qi "regenerate <kit-dir> <employer-domain> --length N" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "Clear any autofilled values first" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "read the form's stated password rules" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi 'version: "1.4.0"' "$KIT/skills/application-submit/SKILL.md" \
+  && ok "application-submit 1.4.0: password rejection retry procedure" \
+  || bad "application-submit: password retry procedure missing"
 rm -rf "$T2"
 # 28e. The sweep reads Adzuna from the secrets file (config.json fallback intact).
 grep -q "kit_secrets import get_adzuna" "$KIT/scripts/job-sweep.py" \
@@ -2996,8 +3007,8 @@ grep -qi "never fan out one background worker per role" "$KIT/skills/application
 # as a last resort once you've exhausted all auto options".)
 grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "Want me to hand you the resume and link so you can submit manually" "$KIT/skills/application-submit/SKILL.md" \
-  && grep -qi 'version: "1.3.0"' "$KIT/skills/application-submit/SKILL.md" \
-  && ok "application-submit 1.3.0: manual handoff package last resort" \
+  && grep -qi 'version: "1.4.0"' "$KIT/skills/application-submit/SKILL.md" \
+  && ok "application-submit 1.4.0: manual handoff package last resort" \
   || bad "application-submit: manual handoff package rule missing"
 
 # 63. Main-agent review gate before hub publish (dogfood 2026-10-05:
@@ -3079,7 +3090,7 @@ grep -q '"stage"' "$KIT/references/role-schema.json" \
   && grep -q '"stage": "applied"' "$KIT/skills/application-submit/SKILL.md" \
   && grep -q 'never `status`' "$KIT/skills/application-submit/SKILL.md" \
   && grep -q "flip it to \`applied\` with the hub's \`editrole\` action" "$KIT/skills/application-submit/SKILL.md" \
-  && grep -q 'version: "1.3.0"' "$KIT/skills/application-submit/SKILL.md" \
+  && grep -q 'version: "1.4.0"' "$KIT/skills/application-submit/SKILL.md" \
   && grep -q 'version: "1.3.0"' "$KIT/SKILL.md" \
   && ok "pipeline-stage contract: stage enum in schema, validator pins it, submit flips both surfaces" \
   || bad "pipeline-stage contract missing"
@@ -3118,9 +3129,9 @@ grep -qi "5b. Submit-time email verification" "$KIT/skills/application-submit/SK
   && grep -qi "pull the code from the buyer's connected job-search mailbox first" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "Never ask the buyer to paste a code the agent can reach itself" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "restart the submission from the beginning rather than retrying the dead code" "$KIT/skills/application-submit/SKILL.md" \
-  && grep -qi 'version: "1.3.0"' "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi 'version: "1.4.0"' "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi 'version: "1.3.0"' "$KIT/SKILL.md" \
-  && ok "application-submit 1.3.0: submit-time email verification code procedure" \
+  && ok "application-submit 1.4.0: submit-time email verification code procedure" \
   || bad "application-submit: submit-time verification code procedure missing"
 
 # 2026-10-06: skill-receipt mechanism. The dogfood agent ran resume tailoring

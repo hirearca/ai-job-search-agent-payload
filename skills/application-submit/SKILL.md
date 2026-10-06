@@ -1,6 +1,6 @@
 ---
 name: application-submit
-version: "1.3.0"
+version: "1.4.0"
 description: "Submits approved application packages to employers. Owns the answer bank (the buyer's stored answers to the questions every form asks), fills employer application forms in the browser, and verifies the receipt. Never guesses an answer; stops at anything it cannot answer honestly."
 outputs:
   - "{app}/receipt.json"  # the employer submission receipt, playbook step 5
