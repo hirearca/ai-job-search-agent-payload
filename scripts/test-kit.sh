@@ -1089,12 +1089,20 @@ pw=$(python3 "$KIT/scripts/lib/kit_secrets.py" get-or-create "$T2" "example.com"
 python3 -c "
 import sys
 pw = '''$pw'''.strip()
-assert len(pw) >= 16, 'length'
+assert len(pw) == 14, 'length  # 14-char default fits 8-16 portal limits'
 assert any(c.isupper() for c in pw), 'upper'
 assert any(c.islower() for c in pw), 'lower'
 assert any(c.isdigit() for c in pw), 'digit'
 assert any(c in '!@#\$%^&*' for c in pw), 'symbol'
 " && ok "secrets: generated passwords meet complexity" || bad "secrets: weak password"
+# 28a2. Custom length via --length.
+pw16=$(python3 "$KIT/scripts/lib/kit_secrets.py" get-or-create "$T2" "len16.com" --length 16)
+[ "${#pw16}" = "16" ] && ok "secrets: --length option works" || bad "secrets: --length broken"
+# 28a3. Regenerate replaces the stored password (separate domain to not disturb 28b).
+pwreg0=$(python3 "$KIT/scripts/lib/kit_secrets.py" get-or-create "$T2" "regen.com")
+pwreg=$(python3 "$KIT/scripts/lib/kit_secrets.py" regenerate "$T2" "regen.com" --length 16)
+[ "${#pwreg}" = "16" ] && [ "$pwreg" != "$pwreg0" ] \
+  && ok "secrets: regenerate replaces password" || bad "secrets: regenerate broken"
 # 28b. Same employer reuses its password; different employers get different ones.
 pw2=$(python3 "$KIT/scripts/lib/kit_secrets.py" get-or-create "$T2" "example.com")
 pw3=$(python3 "$KIT/scripts/lib/kit_secrets.py" get-or-create "$T2" "other.com")

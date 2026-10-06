@@ -31,12 +31,15 @@ def secrets_path(kit_dir):
     return os.path.join(kit_dir, SECRETS_NAME)
 
 
-def generate_password(length=20):
+def generate_password(length=14):
     """A strong password that satisfies typical employer password rules.
 
     Guarantees at least one uppercase, one lowercase, one digit, and one
     symbol, so generated passwords are accepted on the first try instead
     of bouncing the signup form.
+
+    Default is 14 characters: fits the 8-16 character limits common on
+    corporate job portals (e.g. SuccessFactors caps at 16).
     """
     if length < 8:
         raise ValueError("password length must be at least 8")
@@ -81,22 +84,43 @@ def get_password(kit_dir, domain):
     return load_secrets(kit_dir).get("passwords", {}).get(domain.lower())
 
 
-def get_or_create_password(kit_dir, domain):
+def get_or_create_password(kit_dir, domain, length=14):
     """Reuse the stored password for a domain, or generate and store one.
 
     Returns (password, was_created). Prints nothing; the caller decides
     what to do with the value (type it into the employer's form, never
     into chat or logs).
+
+    A stored password is always reused as-is, whatever its length:
+    replacing it silently would break logins on accounts that were
+    created with it. When a form rejects the stored password for length
+    or character rules, use regenerate() to replace it deliberately.
+    The length argument applies only to newly generated passwords.
     """
     domain = domain.lower()
     data = load_secrets(kit_dir)
     passwords = data.setdefault("passwords", {})
     if domain in passwords:
         return passwords[domain], False
-    password = generate_password()
+    password = generate_password(length)
     passwords[domain] = password
     save_secrets(kit_dir, data)
     return password, True
+
+
+def regenerate_password(kit_dir, domain, length=14):
+    """Force-generate a new password for a domain, replacing any stored one.
+
+    Use when the employer's form rejects the stored password (e.g. length
+    or character rules). Returns the new password.
+    """
+    domain = domain.lower()
+    data = load_secrets(kit_dir)
+    passwords = data.setdefault("passwords", {})
+    password = generate_password(length)
+    passwords[domain] = password
+    save_secrets(kit_dir, data)
+    return password
 
 
 def set_adzuna(kit_dir, app_id, app_key):
@@ -116,25 +140,40 @@ def get_adzuna(kit_dir):
 
 if __name__ == "__main__":
     # CLI for the agent. Usage:
-    #   secrets.py get-or-create <kit-dir> <employer-domain>   -> prints the password
+    #   secrets.py get-or-create <kit-dir> <employer-domain> [--length N]
+    #       -> prints the password (14 chars by default, fits 8-16 limits)
+    #   secrets.py regenerate <kit-dir> <employer-domain> [--length N]
+    #       -> replaces the stored password, prints the new one
     #   secrets.py has <kit-dir> <employer-domain>              -> exit 0 if stored
     #   secrets.py store-adzuna <kit-dir> <app_id> <app_key>    -> prints nothing secret
     # The printed password goes straight into the employer's form, never
     # into chat, messages, or logs.
-    if len(sys.argv) < 4:
-        print("usage: secrets.py get-or-create|has <kit-dir> <domain>", file=sys.stderr)
+    args = sys.argv[1:]
+    # Parse optional --length N from the end.
+    length = 14
+    if len(args) >= 2 and args[-2] == "--length":
+        try:
+            length = int(args[-1])
+        except ValueError:
+            print("error: --length needs a number", file=sys.stderr)
+            sys.exit(2)
+        args = args[:-2]
+    if len(args) < 3:
+        print("usage: secrets.py get-or-create|regenerate|has <kit-dir> <domain> [--length N]", file=sys.stderr)
         print("       secrets.py store-adzuna <kit-dir> <app_id> <app_key>", file=sys.stderr)
         sys.exit(2)
-    cmd, kit_dir = sys.argv[1], sys.argv[2]
+    cmd, kit_dir = args[0], args[1]
     if cmd == "get-or-create":
-        password, _ = get_or_create_password(kit_dir, sys.argv[3])
+        password, _ = get_or_create_password(kit_dir, args[2], length)
         print(password)
+    elif cmd == "regenerate":
+        print(regenerate_password(kit_dir, args[2], length))
     elif cmd == "has":
-        sys.exit(0 if get_password(kit_dir, sys.argv[3]) else 1)
+        sys.exit(0 if get_password(kit_dir, args[2]) else 1)
     elif cmd == "store-adzuna":
-        if len(sys.argv) < 5:
+        if len(args) < 4:
             sys.exit(2)
-        set_adzuna(kit_dir, sys.argv[3], sys.argv[4])
+        set_adzuna(kit_dir, args[2], args[3])
         print("stored")
     else:
         sys.exit(2)
