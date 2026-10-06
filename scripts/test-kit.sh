@@ -2833,6 +2833,21 @@ grep -qi "Recovering from the connector page's own failure" "$KIT/skills/inbox-w
   && ok "inbox-watch 1.10.0: connector-page failure recovery procedure" \
   || bad "inbox-watch 1.10.0: connector recovery procedure missing"
 
+# 61. LinkedIn submissions run one at a time, never fanned out across
+# workers (dogfood 2026-10-06: the dogfood agent ran four approved
+# submissions as four parallel background workers; Malanga corrected
+# it in chat: "Please always do LinkedIn one at a time". The pack's
+# submission-playbook header said "One role at a time. Never parallel
+# submissions", but the agent read that as per-form-fill-session
+# sequencing while fanning out one worker per role. The rule now names
+# the fan-out pattern and pins LinkedIn explicitly.)
+grep -qi "never fan out one background worker per role" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "One worker per role is still parallel submissions" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "LinkedIn applications always run one at a time, never in parallel, sequential only" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "parallel automated sessions on LinkedIn are never acceptable" "$KIT/skills/application-submit/SKILL.md" \
+  && ok "application-submit: LinkedIn one at a time, no worker fan-out" \
+  || bad "application-submit: one-at-a-time LinkedIn rule missing"
+
 echo "---"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
