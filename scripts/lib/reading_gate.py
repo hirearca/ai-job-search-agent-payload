@@ -38,7 +38,10 @@ JSON shapes:
                  "drop": {"dropped": <bool>, "reason": "work mode"|"deal-breaker"|"pay"|null}}
   config.json:  the buyer config; the gate reads "work_modes" (array, a subset
                 of remote/hybrid/onsite) and "pay_floor" (a number, or a string
-                holding one, e.g. "CA$130,000 base").
+                holding one, e.g. "CA$130,000 base"). Per the canonical config
+                schema these live under "requirements" (requirements.work_modes
+                / requirements.pay_floor); the gate reads the nested keys first
+                and falls back to the top level for older flat configs.
 
 Usage:
   python3 reading_gate.py validate-reading reading.json config.json
@@ -78,6 +81,19 @@ def _load(path: str) -> dict:
     return data
 
 
+def _buyer(config: dict, key: str):
+    """Read a buyer requirement from the canonical config schema.
+
+    The schema nests requirements under "requirements" (requirements.work_modes
+    / requirements.pay_floor); older flat configs carried them at the top
+    level. The nested key wins when present, the top level is the fallback.
+    """
+    req = config.get("requirements")
+    if isinstance(req, dict) and req.get(key) is not None:
+        return req.get(key)
+    return config.get(key)
+
+
 def _pay_floor(config: dict) -> float | None:
     """The buyer's pay floor as a plain number, or None when unstated.
 
@@ -86,7 +102,7 @@ def _pay_floor(config: dict) -> float | None:
     the gate compares stated numbers only, and a currency mismatch is for
     the reader to settle, not the gate.
     """
-    raw = config.get("pay_floor")
+    raw = _buyer(config, "pay_floor")
     if raw is None:
         return None
     if isinstance(raw, (int, float)) and not isinstance(raw, bool):
@@ -136,7 +152,7 @@ def validate_reading(reading: dict, config: dict) -> None:
     # The buyer's accepted work modes. Absent or empty means nothing is
     # excludable: without stated modes there is no mismatch to check, so
     # work-mode drops fail and non-drops pass.
-    buyer_modes = set(config.get("work_modes") or [])
+    buyer_modes = set(_buyer(config, "work_modes") or [])
     mode_known = work_mode != "unknown"
     mode_accepted = (not buyer_modes) or work_mode in buyer_modes
 

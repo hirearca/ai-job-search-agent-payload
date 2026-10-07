@@ -339,6 +339,31 @@ PYEOF
   python3 "$RG" validate-reading "$T/rg_viii.json" "$T/rg_config.json" >/dev/null 2>&1 \
     && bad "reading gate: accepted-mode drop should fail" \
     || ok "reading gate: accepted-mode drop rejected"
+  # (ix) the canonical nested config shape (requirements.work_modes /
+  # requirements.pay_floor per the config schema) validates exactly like the
+  # flat shape; the dogfood run topup14 caught the gate reading only the top
+  # level, which made every work-mode and pay drop uncheckable.
+  cat > "$T/rg_config_nested.json" <<'EOF'
+{"requirements": {"work_modes": ["hybrid", "remote"], "pay_floor": "CA$135,000 base"}}
+EOF
+  rg_reading remote false NULL "$T/rg_ix.json"
+  python3 "$RG" validate-reading "$T/rg_ix.json" "$T/rg_config_nested.json" >/dev/null 2>&1 \
+    && ok "reading gate: nested config, accepted mode kept passes" \
+    || bad "reading gate nested config accepted mode"
+  rg_reading onsite false NULL "$T/rg_ixb.json"
+  python3 "$RG" validate-reading "$T/rg_ixb.json" "$T/rg_config_nested.json" >/dev/null 2>&1 \
+    && bad "reading gate: nested config should reject unaccepted mode kept" \
+    || ok "reading gate: nested config rejects unaccepted mode kept"
+  rg_pay 90000 110000 "$T/rg_ixc.json"
+  python3 - "$T/rg_ixc.json" <<'PYEOF' 2>/dev/null
+import json, sys
+r = json.load(open(sys.argv[1]))
+r["drop"] = {"dropped": True, "reason": "pay"}
+json.dump(r, open(sys.argv[1], "w"))
+PYEOF
+  python3 "$RG" validate-reading "$T/rg_ixc.json" "$T/rg_config_nested.json" >/dev/null 2>&1 \
+    && ok "reading gate: nested config, under-floor pay drop passes" \
+    || bad "reading gate nested config pay drop"
   # job-sourcing Step 3 names the mechanical gate and the unvalidated rule.
   grep -q "reading_gate.py validate-reading" "$KIT/skills/job-sourcing/SKILL.md" \
     && grep -q "Nothing unvalidated moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
