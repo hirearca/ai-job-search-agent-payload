@@ -344,8 +344,14 @@ PYEOF
     && grep -q "Nothing unvalidated moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 3 wires in the reading gate" \
     || bad "job-sourcing reading-gate wiring"
-  grep -q 'version: "1.7.1"' "$KIT/skills/job-sourcing/SKILL.md" \
-    && ok "job-sourcing version bumped to 1.7.1" || bad "job-sourcing version bump"
+  grep -q 'version: "1.7.2"' "$KIT/skills/job-sourcing/SKILL.md" \
+    && ok "job-sourcing version bumped to 1.7.2" || bad "job-sourcing version bump"
+  # the reading prompt carries the work-mode phrase guidance and the
+  # mandatory-drop rule (the two dogfood misreads the gate cannot catch).
+  grep -q '"in-office", "in office"' "$KIT/references/reading-pass-prompt.md" \
+    && grep -q 'drop.dropped MUST be true with reason "work mode"' "$KIT/references/reading-pass-prompt.md" \
+    && ok "reading prompt: work-mode phrasing and mandatory drop documented" \
+    || bad "reading prompt work-mode guidance missing"
 }
 test_reading_gate
 
@@ -3019,7 +3025,7 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
 grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.7.1"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.7.2"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.6.0: main-agent review gate before hub publish" \
   || bad "job-sourcing: review gate missing"
 
@@ -3112,7 +3118,7 @@ grep -qi "omitted, never sent as null" "$KIT/references/hub-design.md" \
 # reposts, never score them blind. job-sourcing 1.7.0.)
 grep -qi "Also compare this sweep's own fresh captures by JD hash" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never score all of them blind" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.7.1"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.7.2"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.7.0: within-sweep JD-hash repost dedupe" \
   || bad "job-sourcing: within-sweep repost dedupe missing"
 

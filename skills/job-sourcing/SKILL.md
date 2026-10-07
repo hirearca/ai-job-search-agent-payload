@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.7.1"
+version: "1.7.2"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 outputs:
   - "{kit}/ranked-list-*.json"  # Step 7

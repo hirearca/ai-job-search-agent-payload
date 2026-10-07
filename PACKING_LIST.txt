@@ -20,6 +20,7 @@ references/resume-review-prompt.md
 references/resume-wording-prompt.md
 references/scoring-rubric.md
 references/role-schema.json
+references/reading-pass-prompt.md
 references/verdict-definitions.md
 references/handoff-schema.json
 scripts/job-capture.py

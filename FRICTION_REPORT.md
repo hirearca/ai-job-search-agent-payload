@@ -432,3 +432,26 @@ with `BLOCKED: run 'kit start <skill>' and follow step <n>.` SKILL.md gains a
 work-to-skill table; resume-tailor step 8 and job-sourcing steps 1-2 carry a
 one-line `kit start` pointer; `references/handoff-schema.json` defines the
 handoff file. Suite: 461 passed (7 new mechanism tests), 0 failed.
+
+## 2026-10-06: reading-prompt work-mode phrasing (job-sourcing 1.7.2)
+
+**Friction:** two reading-pass work-mode misreads in one day's dogfood runs,
+the twice-is-a-failure threshold. (1) Metrolinx li-4474290810 ("in-office
+5d/wk") slipped the filter; the review moved it to drops and ledgered it.
+(2) topup11's Atria Retirement read set work_mode=onsite but dropped=false,
+contradicting the prompt's hard rule; the main agent corrected it. The
+reading_gate.py backstop (f7fbead) catches the Atria class but can never
+catch the Metrolinx class: a wrong work_mode is internally consistent, so
+the gate passes. The prompt is the primary defense against misreads and it
+named no phrasing patterns.
+
+**Fix:** `references/reading-pass-prompt.md` gains an explicit work-mode
+phrasing list (on-site, on site, in-office, in office, in person,
+office-based, N days in the office all mean onsite; only remote / fully
+remote / work from home mean remote), the rule that a location header never
+sets work_mode by itself, and the mandatory-drop rule (a work-mode mismatch
+with dropped=false is rejected). Also added `references/reading-pass-prompt.md`
+to PACKING_LIST.txt, which was never listed despite shipping in the ZIP
+(the suite's listed-is-present check passed silently on the gap). Suite:
+one new assertion greps the prompt for the phrase list and the mandatory
+drop line; full suite green.

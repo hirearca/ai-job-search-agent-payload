@@ -34,7 +34,9 @@ Return ONLY this JSON object:
 }
 
 Hard rules (violations are rejected):
-- work_mode is "unknown" unless the posting states it. Never guess.
+- work_mode is "unknown" unless the posting states it. Never guess. A city or province in the location header (for example "Toronto, ON") never sets work_mode by itself.
+- Work-mode phrasing. These mean onsite: "on-site", "on site", "in-office", "in office", "in person", "office-based", "N days (a week) in the office", "full-time in office". "Hybrid" means hybrid. Only "remote", "fully remote", or "work from home" mean remote. The Metrolinx class of miss (an "in-office" role read as anything but onsite) and the Atria class (onsite recorded but dropped=false) are both defects.
+- A work-mode drop is mandatory. When work_mode conflicts with the buyer's work-mode requirements, drop.dropped MUST be true with reason "work mode". Recording the mode correctly while leaving dropped=false will be rejected by the reading gate.
 - Pay numbers stay null unless the posting states them. A role with no stated pay is kept and flagged "pay not stated"; missing pay is never a drop.
 - drop.dropped is true only on the reading-pass filters: (1) work-mode mismatch against the buyer's requirement, (2) a named deal-breaker tripped, with the verbatim sentence in deal_breakers_hit[].language, (3) stated pay with the top of the range below the buyer's pay_floor. Nothing else drops a role here.
 - deal_breakers_hit[].name uses the buyer's named deal-breaker, never a paraphrase you invented.
