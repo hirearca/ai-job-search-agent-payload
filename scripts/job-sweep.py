@@ -103,6 +103,11 @@ CURSORS = OUTDIR / "pagination-cursors.json"  # LinkedIn page-cap resume offsets
 #   in-crm            an opportunity record already covers it.
 #   applied           an application went out.
 #   expired           the posting is gone.
+#   decided           a verdict was recorded for this role in a ranked-list
+#                     file (score + verdict). The ranked list is the decision
+#                     record; the ledger only notes that a decision exists.
+#                     Decided roles are suppressed from future sweeps. Re-open
+#                     one explicitly with --decide <id> --as surfaced --why ... .
 #   legacy-suppressed the 8,971 IDs inherited from the flat file. No decision was
 #                     ever recorded for any of them. Suppressed so the next sweep
 #                     is usable, and quarantined rather than relabelled, because
@@ -110,7 +115,7 @@ CURSORS = OUTDIR / "pagination-cursors.json"  # LinkedIn page-cap resume offsets
 #                     record this whole change exists to stop inventing.
 #
 WRITABLE_TERMINAL = {"captured", "declined", "in-crm", "applied", "expired",
-                     "legacy-suppressed"}
+                     "decided", "legacy-suppressed"}
 RETIRED_WAITING_STATES = {"shortlisted", "held_unread", "held_unsourced", "held_verify", "deferred"}
 # Existing sourcing-only attention rows stay suppressed for compatibility, but
 # no current command may create another retired waiting state.

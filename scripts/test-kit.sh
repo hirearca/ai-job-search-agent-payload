@@ -135,6 +135,31 @@ assert g['keep'](mk('Financial Analyst', 'Toronto', 'Acme Corp'))[0] == 'drop'
 ! grep -q "—" "$KIT/scripts/job-sweep.py" "$KIT/scripts/job-capture.py" \
   && ok "sweep/capture: no em dashes" || bad "em dash in sweep scripts"
 
+# 5b2. Ledger `decided` state: a scored verdict is a recorded decision.
+# Dogfood 2026-10-06: roles decided in a ranked list had no ledger state, so
+# every sweep re-surfaced them and agents re-scored them (31 duplicate
+# decision records, some with changed verdicts). `decided` is terminal:
+# future sweeps suppress the role and record() never downgrades it.
+JOB_SEARCH_KIT="$T/job-search-kit" python3 "$KIT/scripts/job-sweep.py" --decide li-9 --as decided --why "88 apply in ranked-list-test.json" >/dev/null 2>&1 \
+  && ok "sweep: --decide accepts the decided state" || bad "sweep --decide decided"
+JOB_SEARCH_KIT="$T/job-search-kit" python3 "$KIT/scripts/job-sweep.py" --undecided 2>/dev/null | grep -q "li-9" \
+  && bad "sweep --undecided lists decided lead" || ok "sweep: --undecided excludes decided leads"
+JOB_SEARCH_KIT="$T/job-search-kit" python3 -c "
+src = open('$KIT/scripts/job-sweep.py').read().split('if __name__')[0]
+g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-sweep.py'}
+exec(compile(src, 's', 'exec'), g)
+assert 'decided' in g['WRITABLE_TERMINAL'], 'decided must be writable via --decide'
+assert 'decided' in g['TERMINAL'], 'decided must be terminal'
+ledger = {'li-9': {'state': 'decided', 'why': '88 apply', 'at': 't',
+                  'firstSurfaced': 't', 'timesSurfaced': 1}}
+job = {'id': 'li-9', 'company': 'C', 'title': 'T', 'location': 'L',
+       'url': 'U', 'source': 'linkedin'}
+g['record'](ledger, job, 'surfaced', 'shown in the sweep report, awaiting a decision', 't2')
+assert ledger['li-9']['state'] == 'decided', ledger['li-9']
+seen = {k for k, v in ledger.items() if v.get('state') in g['TERMINAL']}
+assert 'li-9' in seen, 'a decided role must be excluded from future sweep reports'
+" 2>/dev/null && ok "sweep: decided is terminal, never downgraded, excluded from sweeps" || bad "sweep decided terminal semantics"
+
 # 5c. Job capture: full-JD fetcher for sweep survivors.
 python3 "$KIT/scripts/job-capture.py" --help >/dev/null 2>&1 \
   && ok "capture: --help runs" || bad "capture --help"
@@ -369,8 +394,8 @@ PYEOF
     && grep -q "Nothing unvalidated moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 3 wires in the reading gate" \
     || bad "job-sourcing reading-gate wiring"
-  grep -q 'version: "1.7.2"' "$KIT/skills/job-sourcing/SKILL.md" \
-    && ok "job-sourcing version bumped to 1.7.2" || bad "job-sourcing version bump"
+  grep -q 'version: "1.7.3"' "$KIT/skills/job-sourcing/SKILL.md" \
+    && ok "job-sourcing version bumped to 1.7.3" || bad "job-sourcing version bump"
   # the reading prompt carries the work-mode phrase guidance and the
   # mandatory-drop rule (the two dogfood misreads the gate cannot catch).
   grep -q '"in-office", "in office"' "$KIT/references/reading-pass-prompt.md" \
@@ -3050,7 +3075,7 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
 grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.7.2"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.7.3"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.6.0: main-agent review gate before hub publish" \
   || bad "job-sourcing: review gate missing"
 
@@ -3143,7 +3168,7 @@ grep -qi "omitted, never sent as null" "$KIT/references/hub-design.md" \
 # reposts, never score them blind. job-sourcing 1.7.0.)
 grep -qi "Also compare this sweep's own fresh captures by JD hash" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never score all of them blind" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.7.2"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.7.3"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.7.0: within-sweep JD-hash repost dedupe" \
   || bad "job-sourcing: within-sweep repost dedupe missing"
 

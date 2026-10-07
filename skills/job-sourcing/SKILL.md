@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.7.2"
+version: "1.7.3"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 outputs:
   - "{kit}/ranked-list-*.json"  # Step 7
@@ -117,9 +117,9 @@ python3 scripts/lib/reading_gate.py validate-reading reading-<id>.json config.js
 The sweep keeps a lead ledger at `sweeps/lead-ledger.json`. Suppression is by recorded decision, not by exposure: an undecided lead comes back every sweep, with its age, until somebody rules on it.
 
 - `python3 scripts/job-sweep.py --undecided` lists every lead still awaiting a decision.
-- Record the buyer's rulings as they happen: `python3 scripts/job-sweep.py --decide <job-id> --as declined --why "wrong level"`. States: `surfaced`, `captured`, `declined`, `in-crm`, `applied`, `expired`.
+- Record the buyer's rulings as they happen: `python3 scripts/job-sweep.py --decide <job-id> --as declined --why "wrong level"`. States: `surfaced`, `captured`, `declined`, `in-crm`, `applied`, `expired`, `decided` (a verdict was recorded in a ranked list; the ranked list is the decision record).
 
-**Authority:** the ranked lists are the decision record; the ledger tracks exposure only. When a sweep row resurfaces a role already decided in any `ranked-list-<stamp>.json` (verdict apply, close_match, stretch, known_wall, or do_not_pursue, or a drop), the ledger keeps its most recent state: never reset it to `surfaced`. A stretch verdict is a decision, not an undecided lead.
+**Authority:** the ranked lists are the decision record; the ledger tracks exposure only. When a sweep row resurfaces a role already decided in any `ranked-list-<stamp>.json` (verdict apply, close_match, stretch, known_wall, or do_not_pursue, or a drop), the ledger keeps its most recent state: never reset it to `surfaced`. A stretch verdict is a decision, not an undecided lead. Do not re-score a decided role into a new ranked list: the first decision stands, and a second judgment of the same seat is wasted work that can only disagree with the record. If the sweep surfaces a decided role anyway, log it as skipped-as-decided and move on. The only way to re-open a decision is an explicit `python3 scripts/job-sweep.py --decide <job-id> --as surfaced --why "<reason>"`, used for a genuine correction, never as routine.
 
 A role is a duplicate only when one of these matches, in this precedence:
 
@@ -176,6 +176,8 @@ Everything with a judgment boundary resolves in the buyer's favor. Answer agains
 Present **one ranked list**, highest score first, with a **suggested cutoff line** drawn where the verdicts shift from worth-applying to not. The buyer moves the line. They tap Apply on what is above it, Decline on what they do not want, one tap per card.
 
 Write the ranked list to `ranked-list-<stamp>.json` in the kit folder: one entry per role with its score, verdict, cutoff position, and canonical fields. The morning brief reads this file; it is the only handoff between the two skills. If the file is missing, the brief stops and says so; the list is never rebuilt from memory.
+
+Then record every role on the list in the ledger: `python3 scripts/job-sweep.py --decide <job-id> --as decided --why "<score> <verdict> in ranked-list-<stamp>.json"`. A decided role is suppressed from future sweeps mechanically; without this mark it keeps resurfacing as a new lead and getting re-scored. Do not skip this step.
 
 ## Step 8: Stage new roles (do not publish to hub yet)
 
