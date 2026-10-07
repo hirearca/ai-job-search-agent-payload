@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.7.3"
+version: "1.7.4"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 outputs:
   - "{kit}/ranked-list-*.json"  # Step 7
@@ -178,6 +178,8 @@ Present **one ranked list**, highest score first, with a **suggested cutoff line
 Write the ranked list to `ranked-list-<stamp>.json` in the kit folder: one entry per role with its score, verdict, cutoff position, and canonical fields. The morning brief reads this file; it is the only handoff between the two skills. If the file is missing, the brief stops and says so; the list is never rebuilt from memory.
 
 Then record every role on the list in the ledger: `python3 scripts/job-sweep.py --decide <job-id> --as decided --why "<score> <verdict> in ranked-list-<stamp>.json"`. A decided role is suppressed from future sweeps mechanically; without this mark it keeps resurfacing as a new lead and getting re-scored. Do not skip this step.
+
+Verify the mark before moving on: confirm every role on the ranked list now reads back as `decided` in the ledger (for example, read each id's `.state` from `sweeps/lead-ledger.json`). If any role is missing the mark, re-run its `--decide` command and re-verify. Step 7 is not complete until every ranked role is marked decided. An unmarked role resurfaces as a new lead, gets re-scored, burns a capture cycle, and corrupts the decline study: the Oct 7 topup18 catch (one role scored in topup14, never marked, re-surfaced) is the exact failure this check prevents.
 
 ## Step 8: Stage new roles (do not publish to hub yet)
 
