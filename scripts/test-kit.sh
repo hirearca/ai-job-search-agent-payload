@@ -174,7 +174,26 @@ assert g['wake_me']() is None
 assert g['expired_language']('Senior Analyst. This position has been filled. Thanks.') == 'This position has been filled.'
 assert g['expired_language']('Senior Analyst. We are no longer accepting applications for this role.') is not None
 assert g['expired_language']('Senior Analyst. Own the monthly forecast for a \$60M division.') is None
+# topup20 2026-10-07: a past application-deadline date in the posting body
+# (e.g. Deadline: 18 September 2026) must flag expired before scoring.
+# past_deadline fires on month-name/ISO dates attached to a deadline
+# label, and stays silent on future deadlines, unlabeled dates, and
+# start dates.
+today = g['datetime'](2026, 10, 7).date()
+assert g['past_deadline']('Pricing Manager. Deadline: 18 September 2026. Apply now.', today) == 'Deadline: 18 September 2026'
+assert g['past_deadline']('Pricing Manager. Apply by September 18, 2026. Apply now.', today) is not None
+assert g['past_deadline']('Pricing Manager. Closing date: 2026-09-18. Apply now.', today) is not None
+assert g['past_deadline']('Pricing Manager. Deadline: 18 December 2099. Apply now.', today) is None
+assert g['past_deadline']('Senior Analyst. Founded in September 1998. Forecast.', today) is None
+assert g['past_deadline']('Senior Analyst. Start date: 1 November 2026. Apply.', today) is None
+assert g['past_deadline']('Senior Analyst. Own the monthly forecast for a \$60M division.', today) is None
 " 2>/dev/null && ok "capture: blocks, geography, and no-op wake" || bad "capture rules"
+printf 'Pricing Manager. Deadline: 18 September 2026. Apply now.\n' > "$T/pastdeadline.md"
+python3 "$KIT/scripts/job-capture.py" --check-expired "$T/pastdeadline.md" 2>/dev/null | grep -q "Deadline: 18 September 2026" \
+  && ok "capture: --check-expired flags past deadline dates" || bad "capture --check-expired deadline"
+printf 'Pricing Manager. Deadline: 18 December 2099. Apply now.\n' > "$T/futuredeadline.md"
+python3 "$KIT/scripts/job-capture.py" --check-expired "$T/futuredeadline.md" 2>/dev/null | grep -q "^clean$" \
+  && ok "capture: --check-expired stays clean for future deadlines" || bad "capture --check-expired future deadline"
 printf 'Senior Analyst. This position has been filled. Thanks.\n' > "$T/exp.md"
 python3 "$KIT/scripts/job-capture.py" --check-expired "$T/exp.md" 2>/dev/null | grep -q "This position has been filled" \
   && ok "capture: --check-expired flags expired language" || bad "capture --check-expired"
@@ -394,8 +413,8 @@ PYEOF
     && grep -q "Nothing unvalidated moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 3 wires in the reading gate" \
     || bad "job-sourcing reading-gate wiring"
-  grep -q 'version: "1.7.4"' "$KIT/skills/job-sourcing/SKILL.md" \
-    && ok "job-sourcing version bumped to 1.7.4" || bad "job-sourcing version bump"
+  grep -q 'version: "1.7.5"' "$KIT/skills/job-sourcing/SKILL.md" \
+    && ok "job-sourcing version bumped to 1.7.5" || bad "job-sourcing version bump"
   grep -q 'Step 7 is not complete until every ranked role is marked decided' "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 7 decides-mark verification wired" || bad "job-sourcing Step 7 verification missing"
   # the reading prompt carries the work-mode phrase guidance and the
@@ -3079,7 +3098,7 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
 grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.7.4"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.7.5"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.6.0: main-agent review gate before hub publish" \
   || bad "job-sourcing: review gate missing"
 
@@ -3172,7 +3191,7 @@ grep -qi "omitted, never sent as null" "$KIT/references/hub-design.md" \
 # reposts, never score them blind. job-sourcing 1.7.0.)
 grep -qi "Also compare this sweep's own fresh captures by JD hash" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never score all of them blind" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.7.4"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.7.5"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.7.0: within-sweep JD-hash repost dedupe" \
   || bad "job-sourcing: within-sweep repost dedupe missing"
 

@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.7.4"
+version: "1.7.5"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 outputs:
   - "{kit}/ranked-list-*.json"  # Step 7
@@ -63,8 +63,8 @@ Score from the captures, never from the search card excerpt. A posting that cann
 Before any reading or scoring effort, confirm each captured posting is real and current. Never tailor for a dead or reposted listing.
 
 **Expired check** — re-fetch the canonical posting URL (the employer's own posting or ATS link; if capture only has an aggregator link, resolve it first):
-- The URL 404s, is removed, redirects to a generic careers page, or the live page says the role is filled, closed, or no longer accepting applications -> mark the lead `expired` in the sweep report with the reason, and stop. It is never scored and never appears on the ranked list.
-- Mechanical help: `python3 scripts/job-capture.py --check-expired postings/<slug>.md` scans the captured text for the employer's own expired language and prints the sentence it found, or `clean`. A `clean` result does not clear the URL re-fetch; a text scan cannot see removals.
+- The URL 404s, is removed, redirects to a generic careers page, the live page says the role is filled, closed, or no longer accepting applications, or the posting states an application-deadline date already past -> mark the lead `expired` in the sweep report with the reason, and stop. It is never scored and never appears on the ranked list.
+- Mechanical help: `python3 scripts/job-capture.py --check-expired postings/<slug>.md` scans the captured text for the employer's own expired language AND for an explicit application-deadline date already past (e.g. "Deadline: 18 September 2026") and prints what it found, or `clean`. A `clean` result does not clear the URL re-fetch; a text scan cannot see removals.
 
 **Repost check** — same employer + same title with a new requisition ID within 30 days:
 - Search `sweeps/lead-ledger.json` for a prior lead with the same employer and normalized title from the last 30 days. Also compare this sweep's own fresh captures by JD hash: two or more captures with an identical JD hash (same employer, same title, different posting IDs) are the same listing wearing different IDs.

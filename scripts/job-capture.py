@@ -462,6 +462,52 @@ def sentences(text):
             if len(s.strip()) > 12]
 
 
+# Dated application deadlines. The expired-language scan above catches the
+# employer's "no longer accepting applications" phrasing, but a posting can
+# also die by date: "Deadline: 18 September 2026" in the body, past as of
+# the scan, is expired too. On 2026-10-07 a Novo Nordisk posting stated
+# "Deadline: 18 September 2026" and was captured, read, and scored before
+# the deadline was caught at scoring review, so the mechanical scan now
+# covers it.
+# Conservative by design: only month-name and ISO dates attached to an
+# explicit deadline/apply-by/closing-date label fire. Numeric slashes
+# (09/18/2026) are skipped because day/month order is unresolvable, and a
+# bare "founded in 1998" or "start date: 1 November" sentence never carries
+# a deadline label, so it cannot trip the scan.
+DEADLINE_LABEL = re.compile(
+    r"\b(?:deadline|apply by|applications? (?:are |is )?(?:close|due|must be "
+    r"(?:received|submitted))|closing date|last date to apply)\b", re.I)
+_MONTHS = ("january february march april may june july august september "
+           "october november december").split()
+MONTHS = {m: i + 1 for i, m in enumerate(_MONTHS)}
+MONTH_ABBR = {m[:3]: i + 1 for i, m in enumerate(_MONTHS)}
+DEADLINE_DATE = re.compile(
+    r"(?P<d1>\d{1,2})\s+(?P<m1>[A-Za-z]{3,9})\s*,?\s*(?P<y1>\d{4})|"
+    r"(?P<m2>[A-Za-z]{3,9})\s+(?P<d2>\d{1,2})\s*,?\s*(?P<y2>\d{4})|"
+    r"(?P<y3>\d{4})-(?P<m3>\d{2})-(?P<d3>\d{2})", re.I)
+
+
+def _deadline_date(sentence):
+    m = DEADLINE_DATE.search(sentence)
+    if not m:
+        return None
+    try:
+        if m.group("y1"):
+            month = MONTHS.get(m.group("m1").lower()) or \
+                MONTH_ABBR.get(m.group("m1").lower()[:3])
+            d = datetime(int(m.group("y1")), month, int(m.group("d1"))).date()
+        elif m.group("y2"):
+            month = MONTHS.get(m.group("m2").lower()) or \
+                MONTH_ABBR.get(m.group("m2").lower()[:3])
+            d = datetime(int(m.group("y2")), month, int(m.group("d2"))).date()
+        else:
+            d = datetime(int(m.group("y3")), int(m.group("m3")),
+                         int(m.group("d3"))).date()
+    except (ValueError, TypeError):
+        return None
+    return d
+
+
 def expired_language(text):
     """First expired-posting sentence in the text, or None.
 
@@ -472,6 +518,33 @@ def expired_language(text):
     for s in sentences(text):
         if EXPIRED.search(s):
             return s
+    return None
+
+
+def past_deadline(text, today=None):
+    """First explicit past application-deadline date in the text, or None.
+
+    Mechanical half of the legitimacy check: a dated deadline ("Deadline:
+    18 September 2026") is expired the day it passes. Scans label-anchored
+    windows on the raw text rather than on sentences(), because sentences()
+    splits on colons and newlines and the label ("Deadline:") routinely
+    lands in a different fragment than its date. Only fires on a date
+    attached to a deadline/apply-by/closing-date label, so "founded in
+    1998" or a start date never trips it. Returns the label-through-date
+    quote for the agent. `today` is injectable for tests.
+    """
+    if today is None:
+        today = datetime.now().date()
+    for m in DEADLINE_LABEL.finditer(text):
+        # the date sits right after the label, inside the same sentence
+        tail = re.split(r"[.!?;\n]", text[m.end():m.end() + 80], 1)[0]
+        dm = DEADLINE_DATE.search(tail)
+        if not dm:
+            continue
+        d = _deadline_date(tail)
+        if d is None or d >= today:
+            continue
+        return text[m.start():m.end() + dm.end()].strip(" .,;:\n") or tail.strip()
     return None
 
 
@@ -770,11 +843,12 @@ def main():
                     help="relaunch in own session so chat teardown cannot kill it")
     ap.add_argument("--check-expired", metavar="FILE",
                     help="scan a captured posting file for expired-posting "
-                         "language; prints the sentence found, or 'clean'")
+                         "language and past application-deadline dates; prints "
+                         "the sentence found, or 'clean'")
     a = ap.parse_args()
     if a.check_expired:
         text = pathlib.Path(a.check_expired).read_text(encoding="utf-8")
-        hit = expired_language(text)
+        hit = expired_language(text) or past_deadline(text)
         print(hit if hit else "clean")
         return 0
     if not (a.url or a.from_daily):
