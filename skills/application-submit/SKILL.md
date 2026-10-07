@@ -1,6 +1,6 @@
 ---
 name: application-submit
-version: "1.4.0"
+version: "1.5.0"
 description: "Submits approved application packages to employers. Owns the answer bank (the buyer's stored answers to the questions every form asks), fills employer application forms in the browser, and verifies the receipt. Never guesses an answer; stops at anything it cannot answer honestly."
 outputs:
   - "{app}/receipt.json"  # the employer submission receipt, playbook step 5
@@ -61,7 +61,7 @@ Rules for the bank, always:
 
 ## The submission playbook
 
-One role at a time. Never parallel submissions. This covers the whole queue: tailor and submit one role before starting the next, never fan out one background worker per role. One worker per role is still parallel submissions, even when each worker moves sequentially. LinkedIn applications always run one at a time, never in parallel, sequential only: LinkedIn watches for automated bot-like patterns and can restrict the buyer's account, which is also the buyer's network and job-search presence, so parallel automated sessions on LinkedIn are never acceptable.
+LinkedIn applications always run one at a time, never in parallel, sequential only: LinkedIn watches for automated bot-like patterns and can restrict the buyer's account, which is also the buyer's network and job-search presence, so parallel automated sessions on LinkedIn are never acceptable. Never fan out one background worker per LinkedIn role: one worker per LinkedIn role is still parallel submissions, even when each worker moves sequentially. All other application routes (employer sites, ATS portals, etc.) may run in parallel: tailor and submit them in any order, including several at once. Keep every submission human-paced (one click at a time, natural pauses, no machine-gun clicking) so bot detection never fires.
 
 1. Open the direct employer application link from the package (never the aggregator redirect). If the link is dead, stage the role as "Needs your attention" with the blocker named and stop.
 2. Fill personal info from config.json and the answer bank. If the buyer gives a street address without a postal code, look it up through the country's postal service instead of asking. Download the tailored resume from the role's card in the tracker and upload it to the application. Upload the share-named file (`<FirstName>-<LastName>-Resume-<Company>-<RoleTitle>.pdf` from the role's application folder), never the internal `tailored-resume.pdf`. Upload approval: the first time the agent uploads a file on a site, the buyer's agent platform asks for approval. Warn the buyer before it happens and tell them to pick the always-allow option, not allow-once. Say plainly that the grant is per site, not global: always-allowing one employer's upload covers that site only, and the first upload on each new site or platform asks again, so the buyer is not surprised. This is bounded, not endless: applications run on a handful of platforms (Lever, LinkedIn, Ashby, Greenhouse, Workday), so each platform goes quiet after its first always-allow and the prompts taper off. Never let every upload turn into a separate approval round.
