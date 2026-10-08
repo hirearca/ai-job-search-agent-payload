@@ -35,7 +35,8 @@ APPS = KIT / "applications"
 STAGES = ["New", "Up Next", "Applied", "Interviewing", "Decision", "Withdrawn"]
 # Contract keys (pipeline-contract.json) map to the same stages; the agent
 # may write either the key or the display label. Anything unrecognized
-# keeps its raw value and is flagged, never silently reset.
+# keeps its raw value and is flagged, never silently reset; flagged roles
+# sort, count, and card as New so one bad value never kills the build.
 STAGE_KEYS = {"new": "New", "up_next": "Up Next", "applied": "Applied",
               "interviewing": "Interviewing", "decision": "Decision",
               "withdrawn": "Withdrawn"}
@@ -98,7 +99,17 @@ def main():
             stage = role.get("stage", "New")
             stage = STAGE_KEYS.get(str(stage).strip().lower(), stage)
             if stage not in STAGES:
+                # Unrecognized stage (dogfood 2026-10-08: the agent wrote
+                # "tailoring" and the sort below died with KeyError on the
+                # flagged label). Never crash the whole build on one bad
+                # value: the role keeps its raw value in a flagged display
+                # label (never silently reset) but sorts, counts, and cards
+                # as New, so the tracker still builds and the anomaly stays
+                # visible to the agent and the buyer.
+                base_stage = "New"
                 stage = f"New (unrecognized stage: {role.get('stage')})"
+            else:
+                base_stage = stage
             receipt = load_json(folder / "receipt.json")
             outcome = load_json(folder / "outcome.json")
             roles.append({
@@ -107,6 +118,7 @@ def main():
                 "title": render_text(role.get("title", "?")),
                 "location": render_text(role.get("location", "")),
                 "stage": stage,
+                "base_stage": base_stage,
                 "fit": band(role.get("score")),
                 "salary": render_text(role.get("salary", "")),
                 "next_step": render_text(role.get("next_step", "")),
@@ -116,9 +128,9 @@ def main():
                 "updated": render_text(role.get("updated", "")),
             })
     order = {s: i for i, s in enumerate(STAGES)}
-    roles.sort(key=lambda r: (order[r["stage"]], r["company"]))
+    roles.sort(key=lambda r: (order[r["base_stage"]], r["company"]))
 
-    counts = {s: sum(1 for r in roles if r["stage"] == s) for s in STAGES}
+    counts = {s: sum(1 for r in roles if r["base_stage"] == s) for s in STAGES}
     state = {"generated": date.today().isoformat(), "buyer": buyer,
              "counts": counts, "roles": roles}
     (KIT / "tracker.json").write_text(json.dumps(state, indent=1))
@@ -126,7 +138,7 @@ def main():
     esc = html.escape
     cards = []
     for s in STAGES:
-        in_stage = [r for r in roles if r["stage"] == s]
+        in_stage = [r for r in roles if r["base_stage"] == s]
         if not in_stage and s not in ("New", "Up Next"):
             continue
         cards.append(f"<h2>{esc(s)} ({len(in_stage)})</h2>")
@@ -137,7 +149,9 @@ def main():
                     f"{esc(r['company'])}"
                     + (f" · {esc(r['location'])}" if r["location"] else "")
                     + f"<br><span class='fit'>{esc(r['fit'])}</span>"
-                    + (f" · {esc(r['salary'])}" if r["salary"] else ""))
+                    + (f" · {esc(r['salary'])}" if r["salary"] else "")
+                    + (f"<br><span class='quiet'>Stage note: {esc(r['stage'])}</span>"
+                       if r["stage"] != r["base_stage"] else ""))
             if r["receipt"]:
                 line += f"<br>Receipt: {esc(r['receipt'])}"
             if r["outcome"]:

@@ -3213,6 +3213,36 @@ grep -qi "5b. Submit-time email verification" "$KIT/skills/application-submit/SK
   && ok "application-submit 1.5.0: submit-time email verification code procedure" \
   || bad "application-submit: submit-time verification code procedure missing"
 
+# 69. Tracker survives an unrecognized stage (dogfood 2026-10-08: the morning
+# scan wrote stage "tailoring" into two role.json files; build-tracker.py died
+# with KeyError: 'New (unrecognized stage: tailoring)' because the sort order
+# dict only knows the six contract stages. One bad stage must never kill the
+# whole tracker: the role keeps its raw value in a flagged display label but
+# sorts, counts, and cards as New. resume-tailor 1.3.2 also names the
+# tracker-stage discipline so the agent stops inventing stage values.)
+mkdir -p "$T/badstage/applications/tailor-role" "$T/badstage/applications/ok-role"
+echo '{"name": "Test Buyer"}' > "$T/badstage/config.json"
+cat > "$T/badstage/applications/tailor-role/role.json" <<'EOF'
+{"company": "Definity", "title": "Manager, Operational Expenses",
+ "stage": "tailoring", "score": 80}
+EOF
+cat > "$T/badstage/applications/ok-role/role.json" <<'EOF'
+{"company": "Acme", "title": "Analyst", "stage": "New", "score": 70}
+EOF
+JOB_SEARCH_KIT="$T/badstage" python3 "$KIT/scripts/build-tracker.py" >/dev/null 2>&1 \
+  && ok "tracker: unrecognized stage no longer crashes the build" \
+  || bad "build-tracker.py crashed on unrecognized stage"
+grep -q "unrecognized stage: tailoring" "$T/badstage/tracker.json" \
+  && grep -q '"New": 2' "$T/badstage/tracker.json" \
+  && grep -q "unrecognized stage: tailoring" "$T/badstage/tracker.html" \
+  && ok "tracker: bad stage flagged with raw value, counted and carded under New" \
+  || bad "tracker: bad stage not flagged or not counted under New"
+grep -qi "Tracker stages are the contract's, not yours" "$KIT/skills/resume-tailor/SKILL.md" \
+  && grep -qi "Never invent a stage value" "$KIT/skills/resume-tailor/SKILL.md" \
+  && grep -qi 'version: "1.3.2"' "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "resume-tailor 1.3.2: tracker-stage discipline rule" \
+  || bad "resume-tailor: tracker-stage discipline rule missing"
+
 # 2026-10-06: skill-receipt mechanism. The dogfood agent ran resume tailoring
 # without loading resume-tailor and asked the buyer where the render script
 # is, instead of reading step 8. `kit start` writes a receipt; kit scripts
