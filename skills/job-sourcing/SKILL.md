@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.8.0"
+version: "1.8.1"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 outputs:
   - "{kit}/ranked-list-*.json"  # Step 7
@@ -18,7 +18,7 @@ Before sweeping, study what got rejected and why. Read the lead ledger's decline
 
 For each pattern, do two things. First, write it into the run's sweep report under `decline_lessons`, one line per pattern with the count. Second, apply it: tighten the title pre-filter, add a reading-pass flag, or fix the mechanical gate that let it through. The scan gets smarter every morning. The same decline reason twice is a pack failure, not a buyer preference.
 
-**Employer veto is immediate and absolute.** When the buyer declines or withdraws a role for an employer-level reason (does not like the employer, a banned employer, "never Bell"), that employer is blocked from that moment: every future lead from that employer is declined at the sweep stage with reason "employer blocked", and the employer is added to config.json deal_breakers. There is no two-decline threshold for employer vetoes; one is enough. A role-level decline (pay, title, location) never blocks the employer. Decline reasons arrive in the lead ledger verbatim from the hub (hub-watch records "declined in hub: <verbatim reason>"), so read the ledger reasons, not just the counts, when looking for vetoes: a reason that names the employer ("don't like Bell", "never X") is an employer-level reason and fires the veto; a reason about pay, title, or location never does.
+**Employer veto is immediate and absolute.** When the buyer declines or withdraws a role for an employer-level reason (does not like the employer, a banned employer, "never Bell"), that employer is blocked from that moment: every future lead from that employer is declined at the sweep stage with reason "employer blocked". Record the veto in config.json in two places: add the employer to banned_employers (the list the sweep's mechanical gate actually reads, so the lead is dropped at the sweep stage and never surfaces) and to deal_breakers (the buyer-visible record). A veto sitting only in deal_breakers does not stop a sweep, so when Step 0 spots an older employer veto living only in deal_breakers, copy it into banned_employers on the spot. There is no two-decline threshold for employer vetoes; one is enough. A role-level decline (pay, title, location) never blocks the employer. Decline reasons arrive in the lead ledger verbatim from the hub (hub-watch records "declined in hub: <verbatim reason>"), so read the ledger reasons, not just the counts, when looking for vetoes: a reason that names the employer ("don't like Bell", "never X") is an employer-level reason and fires the veto; a reason about pay, title, or location never does.
 
 ## Step 1: Sweep (LinkedIn + Adzuna)
 

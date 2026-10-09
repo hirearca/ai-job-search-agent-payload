@@ -422,8 +422,8 @@ PYEOF
     && grep -q "Nothing unvalidated moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 3 wires in the reading gate" \
     || bad "job-sourcing reading-gate wiring"
-  grep -q 'version: "1.8.0"' "$KIT/skills/job-sourcing/SKILL.md" \
-    && ok "job-sourcing version bumped to 1.8.0" || bad "job-sourcing version bump"
+  grep -q 'version: "1.8.1"' "$KIT/skills/job-sourcing/SKILL.md" \
+    && ok "job-sourcing version bumped to 1.8.1" || bad "job-sourcing version bump"
   grep -q 'Step 7 is not complete until every ranked role is marked decided' "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 7 decides-mark verification wired" || bad "job-sourcing Step 7 verification missing"
   # the reading prompt carries the work-mode phrase guidance and the
@@ -3107,7 +3107,7 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
 grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.0"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.1"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.6.0: main-agent review gate before hub publish" \
   || bad "job-sourcing: review gate missing"
 
@@ -3200,7 +3200,7 @@ grep -qi "omitted, never sent as null" "$KIT/references/hub-design.md" \
 # reposts, never score them blind. job-sourcing 1.7.0.)
 grep -qi "Also compare this sweep's own fresh captures by JD hash" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never score all of them blind" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.0"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.1"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.7.0: within-sweep JD-hash repost dedupe" \
   || bad "job-sourcing: within-sweep repost dedupe missing"
 
@@ -3272,16 +3272,56 @@ grep -qi "Never run a test attach on a live role card" "$KIT/references/hub-desi
 # on the first employer-level decline, one is enough. Now hub-watch records
 # the buyer's verbatim decline reason in the ledger, and job-sourcing's Step 0
 # treats a ledger reason that names the employer as an employer-level reason.
-# hub-watch 1.5.0; job-sourcing 1.8.0.)
+# hub-watch 1.5.0; job-sourcing 1.8.1.)
 grep -qi 'declined in hub: <verbatim reason>' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "Never paraphrase or shorten the reason" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "buyer-initiated withdrawal" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi 'version: "1.5.0"' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "read the ledger reasons, not just the counts" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'a reason that names the employer' "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.0"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.1"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "employer veto: hub decline reasons flow verbatim into the ledger, Step 0 fires the veto on them" \
   || bad "employer-veto signal path: verbatim hub reasons missing"
+
+# 72. Employer veto must land in banned_employers (dogfood 2026-10-09 topup35:
+# the sweep's mechanical banned-employer gate reads only banned_employers, so
+# a veto recorded solely in deal_breakers let a Bell lead through sweep,
+# capture, and the reading pass before it was declined manually at verify,
+# even though the pack promised "declined at the sweep stage". Now the veto
+# paragraph records the veto in banned_employers (enforcement, the list the
+# sweep gate reads) and deal_breakers (buyer-visible record), and Step 0
+# backfills older vetoes sitting only in deal_breakers. job-sourcing 1.8.1.)
+grep -qi 'add the employer to banned_employers' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'a veto sitting only in deal_breakers does not stop a sweep' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'copy it into banned_employers on the spot' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.1"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "employer veto: vetoed employers land in banned_employers so the sweep gate drops them" \
+  || bad "employer veto write location"
+
+# 73. HTTP 429 mid-pass keeps the LinkedIn resume cursor (dogfood 2026-10-09
+# topup35: the guest endpoint returned 429 mid-pass and the in-flight query's
+# pagination cursor was wiped, so the next pass re-paged from offset 0.
+# _persist_linkedin_cursors now keeps the furthest offset reached for an
+# attempted-but-interrupted query; finished queries still clear their cursor,
+# capped queries still keep theirs, never-attempted queries stay untouched.)
+JOB_SEARCH_KIT="$T/job-search-kit" python3 -c "
+src = open('$KIT/scripts/job-sweep.py').read().split('if __name__')[0]
+g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-sweep.py'}
+exec(compile(src, 's', 'exec'), g)
+P = g['_persist_linkedin_cursors']; K = g['_cursor_key']
+c = {K('kw1','loc1'): {'offset': 0, 'updated': '2026-10-01'}}
+P(c, [{'kw':'kw1','loc':'loc1','offset':20,'attempted':True,'done':False,'capped':False}])
+assert c[K('kw1','loc1')]['offset'] == 20, ('interrupted keeps furthest offset', c)
+c = {K('kw2','loc2'): {'offset': 10, 'updated': '2026-10-01'}}
+P(c, [{'kw':'kw2','loc':'loc2','offset':10,'attempted':True,'done':True,'capped':False}])
+assert K('kw2','loc2') not in c, ('finished clears cursor', c)
+c = {}
+P(c, [{'kw':'kw3','loc':'loc3','offset':50,'attempted':True,'done':True,'capped':True}])
+assert c[K('kw3','loc3')]['offset'] == 50, ('capped keeps cursor', c)
+c = {K('kw4','loc4'): {'offset': 30, 'updated': '2026-10-01'}}
+P(c, [{'kw':'kw4','loc':'loc4','offset':30,'attempted':False,'done':False,'capped':False}])
+assert c[K('kw4','loc4')]['offset'] == 30, ('untouched stays', c)
+" 2>/dev/null && ok "sweep: 429-interrupted query keeps resume cursor" || bad "sweep 429 cursor retention"
 
 # 2026-10-06: skill-receipt mechanism. The dogfood agent ran resume tailoring
 # without loading resume-tailor and asked the buyer where the render script

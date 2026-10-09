@@ -501,7 +501,10 @@ def _load_cursors():
 def _persist_linkedin_cursors(cursors, states):
     """Write back resume offsets: a query that hit the page cap keeps its
     cursor at the offset where this pass stopped; a query that was checked
-    and finished without capping has its cursor cleared. A query that was
+    and finished without capping has its cursor cleared; a query that was
+    attempted but interrupted (HTTP 429, HTTP failure, or exception mid-pass)
+    keeps its cursor at the furthest offset reached this pass, so the next
+    pass resumes there instead of re-paging from offset 0. A query that was
     never attempted this pass (early exit on a rate limit, HTTP failure, or
     budget cap) keeps whatever cursor it had: deleting it would lose the
     resume point for pages already fetched."""
@@ -513,8 +516,16 @@ def _persist_linkedin_cursors(cursors, states):
             if cursors.get(key, {}).get("offset") != s["offset"]:
                 cursors[key] = {"offset": s["offset"],
                                 "updated": datetime.now().strftime("%Y-%m-%d")}
-        elif key in cursors:
-            del cursors[key]
+        elif s.get("done"):
+            # Checked and finished without capping: no resume point needed.
+            cursors.pop(key, None)
+        else:
+            # Attempted but interrupted mid-pass: keep the furthest offset
+            # reached, so the next pass resumes here instead of re-paging
+            # every page from offset 0.
+            if cursors.get(key, {}).get("offset") != s["offset"]:
+                cursors[key] = {"offset": s["offset"],
+                                "updated": datetime.now().strftime("%Y-%m-%d")}
     OUTDIR.mkdir(parents=True, exist_ok=True)
     CURSORS.write_text(json.dumps(cursors, indent=1, sort_keys=True))
 

@@ -539,3 +539,43 @@ Step 0 now reads the ledger reasons, not just the counts, and treats a
 reason that names the employer as an employer-level reason that fires the
 veto (pay/title/location reasons never do). Test 71 greps both halves into
 the suite. Suite: 507 passed, 0 failed.
+
+## 2026-10-09: employer veto never reached the sweep gate (skills/job-sourcing/SKILL.md)
+
+**Friction:** the topup35 scan (2026-10-09) surfaced a Bell lead
+(li-4473555873, Senior Manager, Planning and Development) even though the
+Bell employer veto was already sitting in config.json deal_breakers. The
+veto had to be declined manually at verify with reason "employer blocked",
+after the lead had burned sweep, capture, and reading-pass slots. The pack
+promised every vetoed employer is "declined at the sweep stage", but the
+sweep's mechanical banned-employer gate (scripts/job-sweep.py `keep()`)
+reads only config.json banned_employers, and the veto paragraph only wrote
+the veto to deal_breakers. A veto in deal_breakers alone does not stop a
+sweep: enforcement list and record list were two different lists.
+
+**Fix:** job-sourcing 1.8.1's veto paragraph now records the veto in both
+places: banned_employers (the list the sweep's mechanical gate reads, so
+the lead is dropped at the sweep stage and never surfaces) and
+deal_breakers (the buyer-visible record). Step 0 also backfills: any older
+employer veto living only in deal_breakers is copied into
+banned_employers on the spot. Test 72 greps the new write-location
+doctrine and the 1.8.1 version into the suite. Suite: 509 passed,
+0 failed.
+
+## 2026-10-09: HTTP 429 mid-pass wiped the LinkedIn resume cursor (scripts/job-sweep.py)
+
+**Friction:** the topup35 scan hit HTTP 429 on LinkedIn's guest endpoint
+after 12 page fetches and exited per the hard-stop policy. But
+`_persist_linkedin_cursors` deleted the in-flight query's pagination
+cursor (it was attempted but never finished, so it fell into the
+"checked and finished" delete branch), and the next pass re-pages from
+offset 0: every page fetched before the 429 is fetched again. The
+docstring even claimed interrupted queries keep their cursor, but only
+never-attempted queries did.
+
+**Fix:** the attempted-but-interrupted branch now keeps the cursor at the
+furthest offset reached this pass (the 429'd page itself is retried, not
+the whole query), finished-without-capping still clears, capped still
+keeps, never-attempted still untouched. Test 73 exercises all four
+branches against `_persist_linkedin_cursors` directly. Suite: 509 passed,
+0 failed.
