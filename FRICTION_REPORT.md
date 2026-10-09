@@ -455,3 +455,49 @@ to PACKING_LIST.txt, which was never listed despite shipping in the ZIP
 (the suite's listed-is-present check passed silently on the gap). Suite:
 one new assertion greps the prompt for the phrase list and the mandatory
 drop line; full suite green.
+
+## 2026-10-07: dated-deadline detection (job-sourcing 1.7.5)
+
+**Friction:** the mechanical expired-language scan missed a dated deadline: a
+Novo Nordisk posting stated "Deadline: 18 September 2026" in the body and
+was captured, read, and scored before the deadline was caught at scoring
+review (topup20). The expired-language scan only matched removal/expiry
+wording, never an explicit dated deadline.
+
+**Fix:** new `past_deadline()` in job-capture.py fires on month-name/ISO
+dates attached to an explicit deadline/apply-by/closing-date label, returns
+the label-through-date quote, and stays silent on future deadlines,
+unlabeled dates, and start dates; `--check-expired` now reports
+expired_language() or past_deadline(). Step 2b documents the dated-deadline
+check. Suite: 500 passed, 0 failed (2 new CLI tests, 7 new asserts).
+
+## 2026-10-08: unrecognized tracker stages (build-tracker.py + resume-tailor 1.3.2)
+
+**Friction:** the morning scan wrote stage "tailoring" into two role.json
+files; build-tracker.py died with `KeyError: 'New (unrecognized stage:
+tailoring)'` because the sort order dict only knows the six contract stages,
+killing the whole tracker build. One bad stage value took down every card.
+
+**Fix:** build-tracker.py now survives unrecognized stages: the role keeps
+its raw value in a flagged display label (never silently reset) but sorts,
+counts, and cards as New, and the card carries a Stage note so the anomaly
+stays visible in tracker.html too. resume-tailor 1.3.1 -> 1.3.2 adds the
+tracker-stage discipline rule: stage holds only a pipeline-contract stage,
+the role keeps its current stage while the package builds, it moves to
+Up Next only when the package is staged at ready, and the agent never
+invents a stage value. Test 69 pins the behavior. Suite: 503 passed,
+0 failed.
+
+## 2026-10-08: never test attachresume on a live card (references/hub-design.md)
+
+**Friction:** during Jobgether tailoring, the dogfood agent ran a small test
+attach of `attachresume` on the live role card; the call moved the card to
+resume-ready with the test file, overwriting the card's real resume slot.
+The real file was re-attached before submission, but the test attach
+behaved as a state-changing action on buyer-visible state, which no test
+should ever do.
+
+**Fix:** hub-design.md's attachresume section now says: never run a test
+attach on a live role card, test on a scratch card, or re-attach the real
+file immediately after the test. Test 70 greps the three phrases into the
+suite. Suite green.
