@@ -3243,6 +3243,16 @@ grep -qi "Tracker stages are the contract's, not yours" "$KIT/skills/resume-tail
   && ok "resume-tailor 1.3.2: tracker-stage discipline rule" \
   || bad "resume-tailor: tracker-stage discipline rule missing"
 
+# 70. attachresume test-attach rule (dogfood 2026-10-08: during Jobgether
+# tailoring a small test attach overwrote the live card's real resume slot; the
+# real file was re-attached before submission. Pack must say: test on a
+# scratch card, or re-attach the real file immediately after the test.)
+grep -qi "Never run a test attach on a live role card" "$KIT/references/hub-design.md" \
+  && grep -qi "scratch card" "$KIT/references/hub-design.md" \
+  && grep -qi "re-attach the real file immediately after the test" "$KIT/references/hub-design.md" \
+  && ok "hub: attachresume test-attach rule names the scratch-card guard" \
+  || bad "hub: attachresume test-attach scratch-card rule missing"
+
 # 2026-10-06: skill-receipt mechanism. The dogfood agent ran resume tailoring
 # without loading resume-tailor and asked the buyer where the render script
 # is, instead of reading step 8. `kit start` writes a receipt; kit scripts
