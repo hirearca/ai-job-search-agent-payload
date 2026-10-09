@@ -18,6 +18,8 @@ Before sweeping, study what got rejected and why. Read the lead ledger's decline
 
 For each pattern, do two things. First, write it into the run's sweep report under `decline_lessons`, one line per pattern with the count. Second, apply it: tighten the title pre-filter, add a reading-pass flag, or fix the mechanical gate that let it through. The scan gets smarter every morning. The same decline reason twice is a pack failure, not a buyer preference.
 
+**Employer veto is immediate and absolute.** When the buyer declines or withdraws a role for an employer-level reason (does not like the employer, a banned employer, "never Bell"), that employer is blocked from that moment: every future lead from that employer is declined at the sweep stage with reason "employer blocked", and the employer is added to config.json deal_breakers. There is no two-decline threshold for employer vetoes; one is enough. A role-level decline (pay, title, location) never blocks the employer.
+
 ## Step 1: Sweep (LinkedIn + Adzuna)
 
 Run `kit start job-sourcing` first if you have not already in this session.
