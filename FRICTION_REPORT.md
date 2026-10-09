@@ -516,3 +516,26 @@ first key. Two new suite tests pin it: the shape grep and a behavioral
 check that a judgment without schema_version is rejected. Suite: 506
 passed, 0 failed.
 
+
+## 2026-10-09: employer-veto signal dropped by hub-watch (skills/hub-watch/SKILL.md, skills/job-sourcing/SKILL.md)
+
+**Friction:** the buyer declined a Bell card in the hub on Oct 7 with the
+employer-level reason "Don't like bell" (li-4476517039, Manager FP&A
+Corporate Groups, 85 apply). Pack law says the employer veto is immediate
+and absolute: one employer-level decline is enough, the employer is blocked
+from that moment and added to config.json deal_breakers. But hub-watch
+recorded the decline in the lead ledger as the generic "declined in hub",
+dropping the buyer's reason. job-sourcing's Step 0 decline study reads the
+ledger's declined rows, so it never saw the veto: a second Bell card
+(li-4477487538, Manager Finance, 90 apply) was scored on Oct 8 and reached
+the hub, and the buyer had to withdraw it on Oct 9 ("does not like Bell")
+before Bell was added to deal_breakers. One full scan of avoidable
+buyer friction on an already-vetoed employer.
+
+**Fix:** hub-watch 1.5.0 now records the buyer's verbatim decline reason in
+the ledger (`--why "declined in hub: <verbatim reason>"`, never paraphrased)
+for hub declines and any buyer-initiated withdrawal; job-sourcing 1.8.0's
+Step 0 now reads the ledger reasons, not just the counts, and treats a
+reason that names the employer as an employer-level reason that fires the
+veto (pay/title/location reasons never do). Test 71 greps both halves into
+the suite. Suite: 507 passed, 0 failed.

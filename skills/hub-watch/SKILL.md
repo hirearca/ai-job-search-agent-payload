@@ -1,6 +1,6 @@
 ---
 name: hub-watch
-version: "1.4.0"
+version: "1.5.0"
 description: "Watches the hub for buyer decisions between runs. Every 15 minutes it diffs hub role states against a watermark; approvals ping the agent so the tailor-and-submit queue starts now, declines are ledgered silently."
 ---
 
@@ -24,7 +24,7 @@ The buyer decides in the hub (Approve/Decline), not in chat. Without this watch,
 ## On a state change
 
 - `new` -> `up_next` (buyer approved): ping the agent/chat immediately with the role title, company, score, and gap. This is the trigger for the tailor-and-submit queue: the approved role is tailored and submitted now, not at the next brief. Approval of the card is the submission authorization. Add the role id to `pending_approvals` in `hub-watch-state.json`.
-- `new` -> `withdrawn` (buyer declined): record the decline in the lead ledger (`python3 scripts/job-sweep.py --decide <id> --as declined --why "declined in hub"`) so sweeps never resurface it. Silent: no chat message.
+- `new` -> `withdrawn` (buyer declined): record the decline in the lead ledger so sweeps never resurface it. If the hub shows the buyer's decline reason, pass it verbatim: `python3 scripts/job-sweep.py --decide <id> --as declined --why "declined in hub: <verbatim reason>"`. Never paraphrase or shorten the reason: job-sourcing's Step 0 reads these ledger reasons, and an employer-level reason ("don't like Bell", "never X") fires the employer veto from that moment (a generic "declined in hub" once let a vetoed employer reach the hub again a full scan later). If the hub shows no reason, use the plain `--why "declined in hub"`. Silent: no chat message. The same recording applies to any buyer-initiated withdrawal (`up_next` -> `withdrawn`): ledger the withdrawal with the buyer's verbatim reason so the decline study sees it.
 - Any other transition (holds, status moves): silent. Holds are the buyer's own parking lot.
 - New role id in the hub: silent (addrole already announces it), EXCEPT a new id appearing already in `up_next`: that is an approval the watch missed between runs, so fire the same approval ping as `new` -> `up_next`. (Race: the buyer can approve within seconds of a role being added, before any run ever saw it as `new`.)
 - A role id disappearing: ignore.

@@ -422,8 +422,8 @@ PYEOF
     && grep -q "Nothing unvalidated moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 3 wires in the reading gate" \
     || bad "job-sourcing reading-gate wiring"
-  grep -q 'version: "1.7.5"' "$KIT/skills/job-sourcing/SKILL.md" \
-    && ok "job-sourcing version bumped to 1.7.5" || bad "job-sourcing version bump"
+  grep -q 'version: "1.8.0"' "$KIT/skills/job-sourcing/SKILL.md" \
+    && ok "job-sourcing version bumped to 1.8.0" || bad "job-sourcing version bump"
   grep -q 'Step 7 is not complete until every ranked role is marked decided' "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 7 decides-mark verification wired" || bad "job-sourcing Step 7 verification missing"
   # the reading prompt carries the work-mode phrase guidance and the
@@ -3017,8 +3017,8 @@ grep -qi "If the buyer volunteers a credential on their own" "$KIT/skills/inbox-
   && grep -qi "any ad-hoc" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "includeSpamTrash=true" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi 'version: "1.10.0"' "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi 'version: "1.4.0"' "$KIT/skills/hub-watch/SKILL.md" \
-  && ok "inbox-watch 1.10.0 / hub-watch 1.4.0: volunteered-credential rule and all-folders search scope" \
+  && grep -qi 'version: "1.5.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && ok "inbox-watch 1.10.0 / hub-watch 1.5.0: volunteered-credential rule and all-folders search scope" \
   || bad "inbox-watch 1.10.0 / hub-watch 1.2.0: volunteered-credential or search-scope rule missing"
 
 # 58. Rejection matching handles company name variations (dogfood
@@ -3107,7 +3107,7 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
 grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.7.5"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.0"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.6.0: main-agent review gate before hub publish" \
   || bad "job-sourcing: review gate missing"
 
@@ -3119,8 +3119,8 @@ grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-
 grep -qi "pending_approvals" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "STILL PENDING" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "Persistent re-ping" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi 'version: "1.4.0"' "$KIT/skills/hub-watch/SKILL.md" \
-  && ok "hub-watch 1.4.0: persistent re-ping for stalled approvals" \
+  && grep -qi 'version: "1.5.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && ok "hub-watch 1.5.0: persistent re-ping for stalled approvals" \
   || bad "hub-watch: re-ping rule missing"
 
 # 62. Silent background work (dogfood 2026-10-05: buyer's ruling "don't
@@ -3157,7 +3157,7 @@ grep -qi "Overdue review escalation (the gate has no timeout)" "$KIT/skills/job-
   && grep -qi "REVIEW OVERDUE" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Overdue review check" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "REVIEW OVERDUE" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi 'version: "1.4.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'version: "1.5.0"' "$KIT/skills/hub-watch/SKILL.md" \
   && ok "overdue-review escalation: no auto-publish, REVIEW OVERDUE flag" \
   || bad "overdue-review escalation rule missing"
 
@@ -3200,7 +3200,7 @@ grep -qi "omitted, never sent as null" "$KIT/references/hub-design.md" \
 # reposts, never score them blind. job-sourcing 1.7.0.)
 grep -qi "Also compare this sweep's own fresh captures by JD hash" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never score all of them blind" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.7.5"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.0"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.7.0: within-sweep JD-hash repost dedupe" \
   || bad "job-sourcing: within-sweep repost dedupe missing"
 
@@ -3261,6 +3261,27 @@ grep -qi "Never run a test attach on a live role card" "$KIT/references/hub-desi
   && grep -qi "re-attach the real file immediately after the test" "$KIT/references/hub-design.md" \
   && ok "hub: attachresume test-attach rule names the scratch-card guard" \
   || bad "hub: attachresume test-attach scratch-card rule missing"
+
+# 71. Employer-veto signal survives the hub (dogfood 2026-10-09: the buyer
+# declined a Bell card in the hub on Oct 7 with reason "Don't like bell"
+# (employer-level), but hub-watch ledgered the decline as the generic
+# "declined in hub", dropping the reason. job-sourcing's Step 0 study reads
+# the ledger's declined rows, so the veto never fired and a second Bell card
+# (90/apply) reached the hub on Oct 8; the buyer had to withdraw it on Oct 9
+# before Bell was added to deal_breakers. Pack law says the veto is immediate
+# on the first employer-level decline, one is enough. Now hub-watch records
+# the buyer's verbatim decline reason in the ledger, and job-sourcing's Step 0
+# treats a ledger reason that names the employer as an employer-level reason.
+# hub-watch 1.5.0; job-sourcing 1.8.0.)
+grep -qi 'declined in hub: <verbatim reason>' "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "Never paraphrase or shorten the reason" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "buyer-initiated withdrawal" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'version: "1.5.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "read the ledger reasons, not just the counts" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'a reason that names the employer' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.0"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "employer veto: hub decline reasons flow verbatim into the ledger, Step 0 fires the veto on them" \
+  || bad "employer-veto signal path: verbatim hub reasons missing"
 
 # 2026-10-06: skill-receipt mechanism. The dogfood agent ran resume tailoring
 # without loading resume-tailor and asked the buyer where the render script
