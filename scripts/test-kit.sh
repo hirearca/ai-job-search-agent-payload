@@ -264,6 +264,15 @@ cat > "$T/bank_prov_bad.json" <<'EOF'
 EOF
 python3 "$KIT/scripts/lib/bank_gate.py" validate-bank "$T/role.json" "$T/bank_prov_bad.json" >/dev/null 2>&1 \
   && bad "bank gate: bad provenance should fail" || ok "bank gate: bad provenance rejected"
+grep -q '"schema_version": 1' "$KIT/references/bank-judgment-prompt.md" \
+  && ok "judgment prompt JSON shape carries schema_version 1" \
+  || bad "judgment prompt JSON shape missing schema_version"
+cat > "$T/bank_nosv.json" <<'EOF'
+{"score": 82, "verdict": "close_match", "terms": []}
+EOF
+python3 "$KIT/scripts/lib/bank_gate.py" validate-bank "$T/role.json" "$T/bank_nosv.json" >/dev/null 2>&1 \
+  && bad "bank gate: judgment without schema_version should fail" \
+  || ok "bank gate: judgment without schema_version rejected"
 grep -q "provenance" "$KIT/references/bank-judgment-prompt.md" \
   && grep -q "estimates never drive a top-band score" "$KIT/references/bank-judgment-prompt.md" \
   && grep -q "Weight provenance" "$KIT/references/scoring-rubric.md" \

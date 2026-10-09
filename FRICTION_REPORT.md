@@ -501,3 +501,18 @@ should ever do.
 attach on a live role card, test on a scratch card, or re-attach the real
 file immediately after the test. Test 70 greps the three phrases into the
 suite. Suite green.
+
+## 2026-10-09: judgment prompt emitted JSON without schema_version (references/bank-judgment-prompt.md)
+
+**Friction:** the bank-judgment prompt's JSON output shape omitted
+`schema_version: 1`, but `bank_gate.py validate-bank` requires it. Three
+subagents in the topup32 run each produced a schema-less judgment, failed
+the gate, and hand-repaired the file before re-validating (friction log,
+2026-10-09 topup32 worker run). A gate that every pass fails and repairs
+by hand is a pack bug, not buyer error.
+
+**Fix:** the prompt's JSON shape now carries `"schema_version": 1` as its
+first key. Two new suite tests pin it: the shape grep and a behavioral
+check that a judgment without schema_version is rejected. Suite: 506
+passed, 0 failed.
+

@@ -22,6 +22,7 @@ EVIDENCE POOL (the only citable proofs; cite by alias, e.g. E3):
 
 Return ONLY this JSON object:
 {
+  "schema_version": 1,
   "score": <integer 0-100, overall fit>,
   "verdict": <"apply" | "close_match" | "stretch" | "known_wall" | "do_not_pursue">,
   "terms": [ {"requirement_id": "...", "evidence_status": "...", "proof_ids": ["..."], "centre_of_gravity": true|false, "provenance": "..."}, ... ]
