@@ -579,3 +579,23 @@ the whole query), finished-without-capping still clears, capped still
 keeps, never-attempted still untouched. Test 73 exercises all four
 branches against `_persist_linkedin_cursors` directly. Suite: 509 passed,
 0 failed.
+
+## 2026-10-09: parallel --decide calls raced on one shared ledger tmp file (scripts/job-sweep.py)
+
+**Friction:** the topup36 scan ran two `job-sweep.py --decide` processes in
+parallel and they collided in `save_ledger`: both writers shared the single
+`lead-ledger.tmp` name, so the first `replace()` stole the other's file and
+the loser died with `FileNotFoundError: lead-ledger.tmp -> lead-ledger.json`,
+losing one mark silently. It was repaired manually by re-running the mark
+and re-verifying, and the scan log recorded the friction candidate ("Never
+run two --decide processes in parallel").
+
+**Fix:** job-sourcing 1.8.2's `save_ledger` now writes through a per-call
+unique tmp name (`lead-ledger.<pid>.<nanos>.tmp`) and atomically replaces,
+so concurrent writers serialize and can never steal each other's file or
+leave a stale tmp. The skill gains the single-writer doctrine: `--decide`
+is one writer at a time, queue decides and run them in sequence, verify
+every mark reads back before moving on. Test 74 stress-tests 8 threads x 25
+concurrent writes (no errors, valid JSON, no stale tmp) and test 75 pins
+the per-call tmp-name mechanism against regression. Suite: 511 passed,
+0 failed.

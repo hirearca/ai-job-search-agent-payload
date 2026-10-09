@@ -422,8 +422,8 @@ PYEOF
     && grep -q "Nothing unvalidated moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 3 wires in the reading gate" \
     || bad "job-sourcing reading-gate wiring"
-  grep -q 'version: "1.8.1"' "$KIT/skills/job-sourcing/SKILL.md" \
-    && ok "job-sourcing version bumped to 1.8.1" || bad "job-sourcing version bump"
+  grep -q 'version: "1.8.2"' "$KIT/skills/job-sourcing/SKILL.md" \
+    && ok "job-sourcing version bumped to 1.8.2" || bad "job-sourcing version bump"
   grep -q 'Step 7 is not complete until every ranked role is marked decided' "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 7 decides-mark verification wired" || bad "job-sourcing Step 7 verification missing"
   # the reading prompt carries the work-mode phrase guidance and the
@@ -3107,7 +3107,7 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
 grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.1"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.2"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.6.0: main-agent review gate before hub publish" \
   || bad "job-sourcing: review gate missing"
 
@@ -3200,7 +3200,7 @@ grep -qi "omitted, never sent as null" "$KIT/references/hub-design.md" \
 # reposts, never score them blind. job-sourcing 1.7.0.)
 grep -qi "Also compare this sweep's own fresh captures by JD hash" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never score all of them blind" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.1"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.2"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.7.0: within-sweep JD-hash repost dedupe" \
   || bad "job-sourcing: within-sweep repost dedupe missing"
 
@@ -3279,7 +3279,7 @@ grep -qi 'declined in hub: <verbatim reason>' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi 'version: "1.5.0"' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "read the ledger reasons, not just the counts" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'a reason that names the employer' "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.1"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.2"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "employer veto: hub decline reasons flow verbatim into the ledger, Step 0 fires the veto on them" \
   || bad "employer-veto signal path: verbatim hub reasons missing"
 
@@ -3294,7 +3294,7 @@ grep -qi 'declined in hub: <verbatim reason>' "$KIT/skills/hub-watch/SKILL.md" \
 grep -qi 'add the employer to banned_employers' "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'a veto sitting only in deal_breakers does not stop a sweep' "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'copy it into banned_employers on the spot' "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.1"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.2"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "employer veto: vetoed employers land in banned_employers so the sweep gate drops them" \
   || bad "employer veto write location"
 
@@ -3322,6 +3322,42 @@ c = {K('kw4','loc4'): {'offset': 30, 'updated': '2026-10-01'}}
 P(c, [{'kw':'kw4','loc':'loc4','offset':30,'attempted':False,'done':False,'capped':False}])
 assert c[K('kw4','loc4')]['offset'] == 30, ('untouched stays', c)
 " 2>/dev/null && ok "sweep: 429-interrupted query keeps resume cursor" || bad "sweep 429 cursor retention"
+
+# 74. Parallel ledger writes no longer collide on one tmp file (dogfood
+# 2026-10-09 topup36: two --decide processes raced in save_ledger. They
+# shared lead-ledger.tmp, one's replace() stole the other's file, and the
+# loser died with FileNotFoundError. save_ledger now writes through a
+# per-call unique tmp name, so concurrent writers serialize through atomic
+# replace and never leave a stale tmp behind.)
+JOB_SEARCH_KIT="$T/job-search-kit" python3 -c "
+src = open('$KIT/scripts/job-sweep.py').read().split('if __name__')[0]
+g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-sweep.py'}
+exec(compile(src, 's', 'exec'), g)
+import threading, tempfile, pathlib, json
+tmpd = pathlib.Path(tempfile.mkdtemp())
+g['LEDGER'] = tmpd / 'lead-ledger.json'
+errs = []
+def w(i):
+    try:
+        for n in range(25):
+            g['save_ledger']({f'li-{i}': {'state': 'decided', 'at': 't'}})
+    except Exception as e:
+        errs.append(e)
+ts = [threading.Thread(target=w, args=(i,)) for i in range(8)]
+[t.start() for t in ts]; [t.join() for t in ts]
+assert not errs, errs[:3]
+json.loads(g['LEDGER'].read_text())
+assert list(tmpd.glob('*.tmp')) == [], 'stale tmp left'
+" 2>/dev/null && ok "sweep: concurrent ledger writes never collide on the tmp file" || bad "sweep ledger write race"
+
+# 75. Ledger tmp name is per-call, never a fixed shared name (pins test 74's
+# mechanism against regression: a single shared tmp name is exactly the
+# topup36 collision).
+save_body=$(sed -n '/^def save_ledger/,/^def record/p' "$KIT/scripts/job-sweep.py")
+! echo "$save_body" | grep -q 'with_suffix(".tmp")' \
+  && echo "$save_body" | grep -q 'with_name(' \
+  && ok "sweep: save_ledger uses a per-call unique tmp name" \
+  || bad "sweep ledger fixed tmp name"
 
 # 2026-10-06: skill-receipt mechanism. The dogfood agent ran resume tailoring
 # without loading resume-tailor and asked the buyer where the render script

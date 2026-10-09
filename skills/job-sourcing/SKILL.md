@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.8.1"
+version: "1.8.2"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 outputs:
   - "{kit}/ranked-list-*.json"  # Step 7
@@ -119,7 +119,7 @@ python3 scripts/lib/reading_gate.py validate-reading reading-<id>.json config.js
 The sweep keeps a lead ledger at `sweeps/lead-ledger.json`. Suppression is by recorded decision, not by exposure: an undecided lead comes back every sweep, with its age, until somebody rules on it.
 
 - `python3 scripts/job-sweep.py --undecided` lists every lead still awaiting a decision.
-- Record the buyer's rulings as they happen: `python3 scripts/job-sweep.py --decide <job-id> --as declined --why "wrong level"`. States: `surfaced`, `captured`, `declined`, `in-crm`, `applied`, `expired`, `decided` (a verdict was recorded in a ranked list; the ranked list is the decision record).
+- Record the buyer's rulings as they happen: `python3 scripts/job-sweep.py --decide <job-id> --as declined --why "wrong level"`. States: `surfaced`, `captured`, `declined`, `in-crm`, `applied`, `expired`, `decided` (a verdict was recorded in a ranked list; the ranked list is the decision record). **Single writer:** never run two `--decide` processes in parallel; the ledger write is one writer at a time. Queue your decides, run them in sequence, then verify every mark read back before moving on. Parallel decides raced in topup36 and one mark was silently lost.
 
 **Authority:** the ranked lists are the decision record; the ledger tracks exposure only. When a sweep row resurfaces a role already decided in any `ranked-list-<stamp>.json` (verdict apply, close_match, stretch, known_wall, or do_not_pursue, or a drop), the ledger keeps its most recent state: never reset it to `surfaced`. A stretch verdict is a decision, not an undecided lead. Do not re-score a decided role into a new ranked list: the first decision stands, and a second judgment of the same seat is wasted work that can only disagree with the record. If the sweep surfaces a decided role anyway, log it as skipped-as-decided and move on. The only way to re-open a decision is an explicit `python3 scripts/job-sweep.py --decide <job-id> --as surfaced --why "<reason>"`, used for a genuine correction, never as routine.
 

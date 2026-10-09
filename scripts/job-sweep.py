@@ -1265,7 +1265,12 @@ def load_ledger():
 
 
 def save_ledger(ledger):
-    tmp = LEDGER.with_suffix(".tmp")
+    # Per-call unique tmp name. Two writers (e.g. parallel --decide runs)
+    # must never share one tmp file: the first replace() would steal the
+    # other's file and the loser would crash with FileNotFoundError
+    # (dogfood 2026-10-09 topup36). os.replace on the same directory is
+    # atomic, so concurrent writers serialize safely.
+    tmp = LEDGER.with_name(f"{LEDGER.name}.{os.getpid()}.{time.time_ns()}.tmp")
     tmp.write_text(json.dumps(ledger, indent=1, sort_keys=True))
     tmp.replace(LEDGER)
 
