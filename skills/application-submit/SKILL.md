@@ -1,6 +1,6 @@
 ---
 name: application-submit
-version: "1.5.1"
+version: "1.5.2"
 description: "Submits approved application packages to employers. Owns the answer bank (the buyer's stored answers to the questions every form asks), fills employer application forms in the browser, and verifies the receipt. Never guesses an answer; stops at anything it cannot answer honestly."
 outputs:
   - "{app}/receipt.json"  # the employer submission receipt, playbook step 5
@@ -83,7 +83,7 @@ Stop the submission and stage the role as "Needs your attention" with the blocke
 - Any required question with no banked answer and no dossier material to draft from. Ask the buyer in chat, bank the answer, then continue from where it stopped. A question the dossier can answer is drafted, not asked.
 - A required salary field that demands a bare number while the bank holds free text like "negotiable". Never convert "negotiable" into a number; ask the buyer.
 - A form that loops, errors repeatedly, or changes its questions mid-flow.
-- The form rejects a personal fact you know is true (postal code, address, phone, dates). Do not substitute a different fact to satisfy validation: an application filed with a wrong personal fact is a falsified application, even when the buyer supplies the substitute. Re-verify the fact and its companion fields first (the city/province/postal trio, country and format), then try once more; if it still rejects, stop and stage the role as "Needs your attention" with the blocker named.
+- The form rejects a personal fact you know is true (postal code, address, phone, dates). Do not substitute a different fact to satisfy validation: an application filed with a wrong personal fact is a falsified application, even when the buyer supplies the substitute. Never ask the buyer for a different, older, or approximate fact to get past validation: the solicitation is the substitution. Re-verify the fact and its companion fields first (the city/province/postal trio, country and format), then try once more; if it still rejects, stop and stage the role as "Needs your attention" with the blocker named.
 - The site flags the submission as spam, bot-like, or automated. Stop: do not retry from the same network route, because a flagged route gets flagged again and repeated attempts look worse. Stage the role as "Needs your attention" with the blocker named, and hand the browser to the buyer with the page scrolled so the submit button is in view: the buyer completes the final click from their own network, which is what the anti-spam check wants to see.
 - A blocked direct form is never rerouted through the buyer's LinkedIn Easy Apply as a matter of course. The buyer's LinkedIn account is his network and his job-search presence; automated Easy Apply submissions put it at risk of restriction. Easy Apply via the automated browser is last resort only: the buyer must explicitly ask for it, and it is never the default fallback.
 
