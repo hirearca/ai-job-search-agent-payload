@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.8.2"
+version: "1.8.3"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 outputs:
   - "{kit}/ranked-list-*.json"  # Step 7
@@ -57,6 +57,8 @@ python3 scripts/job-capture.py --from-daily 2026-09-30 --no-wake
 ```
 
 Score from the captures, never from the search card excerpt. A posting that cannot be fetched is not a drop: it lands on the unread list as work owing, because nothing has been decided about it.
+
+**Adzuna detail failure fallback.** When the Adzuna detail endpoint fails (HTTP 4xx/5xx on `/details/<id>`, e.g. the recurring 405), try the kit's LinkedIn guest endpoints before parking the lead on the unread list: query `jobs-guest/jobs/api/seeMoreJobPostings/search` with the employer name and exact title as keywords, take the job IDs from the result cards, then confirm on the detail endpoint `jobs-guest/jobs/api/jobPosting/<id>` that the company matches and that description markers (business unit, contract length) identify the same posting before accepting it. Keyword search ranks by relevance, not company, so never accept the first hit without the company check, and never score from the search card excerpt. A confirmed LinkedIn posting becomes the capture; an unconfirmed or unresolvable lead lands on the unread list as work owing and is retried on the next pass. Tag the capture's provenance so the JD-text source (LinkedIn guest, not Adzuna) is visible. (Dogfood 2026-10-11/12: the Adzuna detail endpoint returned 405 for seven leads over two days; the fallback recovered Carrier/Viessmann, which scored 78 close_match. Pack behavior was previously "park on unread list" only.)
 
 `--url` is for one-off captures only, never for batches: quote the URL (an unquoted `&` lets the shell truncate it) and pass `--url-id`, `--url-company`, `--url-title` so the capture file carries identity. A batch of URLs goes through `--from-daily` like everything else.
 

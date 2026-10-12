@@ -422,8 +422,8 @@ PYEOF
     && grep -q "Nothing unvalidated moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 3 wires in the reading gate" \
     || bad "job-sourcing reading-gate wiring"
-  grep -q 'version: "1.8.2"' "$KIT/skills/job-sourcing/SKILL.md" \
-    && ok "job-sourcing version bumped to 1.8.2" || bad "job-sourcing version bump"
+  grep -q 'version: "1.8.3"' "$KIT/skills/job-sourcing/SKILL.md" \
+    && ok "job-sourcing version bumped to 1.8.3" || bad "job-sourcing version bump"
   grep -q 'Step 7 is not complete until every ranked role is marked decided' "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 7 decides-mark verification wired" || bad "job-sourcing Step 7 verification missing"
   # the reading prompt carries the work-mode phrase guidance and the
@@ -3112,7 +3112,7 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
 grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.2"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.3"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.6.0: main-agent review gate before hub publish" \
   || bad "job-sourcing: review gate missing"
 
@@ -3205,7 +3205,7 @@ grep -qi "omitted, never sent as null" "$KIT/references/hub-design.md" \
 # reposts, never score them blind. job-sourcing 1.7.0.)
 grep -qi "Also compare this sweep's own fresh captures by JD hash" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never score all of them blind" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.2"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.3"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.7.0: within-sweep JD-hash repost dedupe" \
   || bad "job-sourcing: within-sweep repost dedupe missing"
 
@@ -3284,7 +3284,7 @@ grep -qi 'declined in hub: <verbatim reason>' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi 'version: "1.5.0"' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "read the ledger reasons, not just the counts" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'a reason that names the employer' "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.2"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.3"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "employer veto: hub decline reasons flow verbatim into the ledger, Step 0 fires the veto on them" \
   || bad "employer-veto signal path: verbatim hub reasons missing"
 
@@ -3299,7 +3299,7 @@ grep -qi 'declined in hub: <verbatim reason>' "$KIT/skills/hub-watch/SKILL.md" \
 grep -qi 'add the employer to banned_employers' "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'a veto sitting only in deal_breakers does not stop a sweep' "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'copy it into banned_employers on the spot' "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.2"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.3"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "employer veto: vetoed employers land in banned_employers so the sweep gate drops them" \
   || bad "employer veto write location"
 
@@ -3363,6 +3363,22 @@ save_body=$(sed -n '/^def save_ledger/,/^def record/p' "$KIT/scripts/job-sweep.p
   && echo "$save_body" | grep -q 'with_name(' \
   && ok "sweep: save_ledger uses a per-call unique tmp name" \
   || bad "sweep ledger fixed tmp name"
+
+# 76. Adzuna detail failure fallback (dogfood 2026-10-11/12: the Adzuna
+# /details/<id> endpoint returned HTTP 405 for seven leads over two days.
+# The morning scan recovered Carrier/Viessmann through the LinkedIn guest
+# endpoints (employer + exact title keyword search, company match and
+# description markers confirmed on the detail endpoint), which scored 78
+# close_match. Pack behavior was previously "park on the unread list"
+# only; job-sourcing 1.8.3 names the LinkedIn guest recovery as the
+# standing fallback before the unread-list last resort.)
+grep -qi "Adzuna detail failure fallback" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "seeMoreJobPostings/search" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "never accept the first hit without the company check" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi "A confirmed LinkedIn posting becomes the capture" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.3"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "job-sourcing 1.8.3: Adzuna detail failure falls back to LinkedIn guest resolution" \
+  || bad "job-sourcing: Adzuna detail fallback missing"
 
 # 2026-10-06: skill-receipt mechanism. The dogfood agent ran resume tailoring
 # without loading resume-tailor and asked the buyer where the render script
