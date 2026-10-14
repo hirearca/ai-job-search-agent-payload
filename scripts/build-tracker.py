@@ -96,7 +96,7 @@ def main():
             role = load_json(folder / "role.json")
             if not role:
                 continue
-            stage = role.get("stage", "New")
+            stage = role.get("stage") or role.get("status") or "New"
             stage = STAGE_KEYS.get(str(stage).strip().lower(), stage)
             if stage not in STAGES:
                 # Unrecognized stage (dogfood 2026-10-08: the agent wrote
