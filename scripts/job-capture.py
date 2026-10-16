@@ -46,6 +46,7 @@ postings/, plus a capture-<stamp>.json index. The buyer's agent runs this
 right after the sweep, then scores from the captures.
 """
 import argparse
+import atexit
 import os
 import concurrent.futures
 import hashlib
@@ -120,6 +121,10 @@ ADZUNA_DETAILS = "https://www.adzuna.ca/details/{}"
 TRACKING_QUERY_KEYS = {
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
     "trackingid", "ref", "refid", "source", "trk",
+    # Search-result furniture, not identity: the same posting surfaces at a
+    # different position on every page, and a URL kept with its rank in it
+    # canonicalizes differently from the same URL kept without one.
+    "position", "pagenum",
 }
 LINKEDIN_ID = re.compile(r"(?:jobs/view/(?:[^/?]*-)?|\bli[-:]?)(\d{7,})", re.I)
 ADZUNA_ID = re.compile(r"(?:adzuna[-:]|/(?:details|land/ad)/)(\d{7,})", re.I)
@@ -336,6 +341,24 @@ def identity_tokens(job):
     return tokens or [t for t in [canonical_url(job.get("url"))] if t]
 
 
+def slug_stem(job):
+    """The identity-free part of a lead's slug: company and title, normalized.
+
+    slugify() appends a digest of the lead id, so two captures of one seat
+    under two ids share the stem and differ only in the tail. The stem alone
+    is not an identity (see slugify on the Instacart collision), which is why
+    stem matching in matching_capture demands the stem be unambiguous on disk.
+    """
+    stem = re.sub(r"[^a-z0-9]+", "-",
+                  f"{job.get('company', '')} {job.get('title', '')}".lower()).strip("-")
+    return stem[:80].rstrip("-")
+
+
+def file_stem(path):
+    """A posting file's stem: its filename with the slug digest tail removed."""
+    return re.sub(r"-[0-9a-f]{6,12}$", "", path.stem)
+
+
 def index_capture(fields, path, index):
     """Enter one posting file's identities into the index, first writer wins."""
     url = canonical_url(fields.get("url"))
@@ -344,6 +367,19 @@ def index_capture(fields, path, index):
         index["url"].setdefault(url, path)
     if re.fullmatch(r"[0-9a-f]{64}", digest):
         index["hash"].setdefault(digest, path)
+    # The stem is registered alongside the real identities, as a fallback of
+    # last resort for files written before source_job_id and aliases existed:
+    # their frontmatter names only the id they were captured under, so a
+    # repost lead under a new id has no recorded key in common with them.
+    # A stem claimed by two files is marked ambiguous (False) and never
+    # matches: two requisitions sharing company and title stay two files.
+    stem = file_stem(path)
+    if stem and stem != "posting":
+        prior_stem = index["stem"].get(stem)
+        if prior_stem is None:
+            index["stem"][stem] = path
+        elif prior_stem != path:
+            index["stem"][stem] = False
     # aliases are the other ids this JD was captured under. On 2026-10-16
     # three leads sat on disk as JD-hash siblings of an earlier capture, and
     # the only record linking the new id to the file was the run index, which
@@ -357,9 +393,48 @@ def index_capture(fields, path, index):
         index["source"].setdefault(key, path)
 
 
+def index_capture_records(index, paths=None):
+    """Fold prior runs' capture indexes into the identity index.
+
+    A capture index records, per lead, the file its JD landed in, including
+    projections onto a sibling's file (jd_origin cache:jd-hash) and --url
+    captures whose record is the only place the lead id was written down.
+    Those links used to be invisible to the next run, and a same-stamp
+    restart overwrote the one index holding them before anyone read it:
+    on 2026-10-16 the Stevenson lead li-4478761476 sat in capture-single.json
+    pointing at its sibling's file and was still parked as unread. Reading
+    the records works because the index is built before this run writes its
+    own capture index. First writer wins, and the posting files themselves
+    are indexed first, so a record can only add links, never move one.
+    """
+    candidates = paths if paths is not None else sorted(POSTINGS.glob("capture-*.json"))
+    for path in candidates:
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        for record in data.get("saved") or []:
+            if not isinstance(record, dict):
+                continue
+            target = pathlib.Path(str(record.get("file") or ""))
+            if not target.exists():
+                continue
+            url = canonical_url(record.get("url"))
+            if url:
+                index["url"].setdefault(url, target)
+            digest = str(record.get("jd_sha256") or "").strip().lower()
+            if re.fullmatch(r"[0-9a-f]{64}", digest):
+                index["hash"].setdefault(digest, target)
+            source_ids = record.get("sourceIds") or []
+            if isinstance(source_ids, str):
+                source_ids = [source_ids]
+            for key in source_identity_keys(record.get("id"), *source_ids):
+                index["source"].setdefault(key, target)
+
+
 def capture_identity_index(paths=None):
     """Index existing complete captures by canonical URL, source ID and JD hash."""
-    index = {"url": {}, "source": {}, "hash": {}}
+    index = {"url": {}, "source": {}, "hash": {}, "stem": {}}
     candidates = paths if paths is not None else sorted(POSTINGS.glob("*.md"))
     for path in candidates:
         try:
@@ -367,10 +442,12 @@ def capture_identity_index(paths=None):
         except OSError:
             continue
         index_capture(fields, path, index)
+    index_capture_records(index)
     return index
 
 
-def matching_capture(job, index):
+def recorded_match(job, index):
+    """A capture linked to this lead by a recorded key: URL or source id."""
     url = canonical_url(job.get("url"))
     if url and url in index["url"]:
         return index["url"][url]
@@ -381,6 +458,22 @@ def matching_capture(job, index):
     for key in source_identity_keys(*values):
         if key in index["source"]:
             return index["source"][key]
+    return None
+
+
+def matching_capture(job, index):
+    hit = recorded_match(job, index)
+    if hit is not None:
+        return hit
+    # Last resort, for files whose frontmatter predates source_job_id: the
+    # slug stem. It fires only when exactly one file on disk carries the
+    # stem, so two requisitions that share company and title (the Instacart
+    # collision in slugify) are never collapsed into one capture.
+    stem = slug_stem(job)
+    if stem:
+        hit = index.get("stem", {}).get(stem)
+        if hit:
+            return hit
     return None
 
 
@@ -720,9 +813,7 @@ def slugify(job):
     carries real identity again.
     """
     key = job.get("id") or job.get("url") or ""
-    stem = re.sub(r"[^a-z0-9]+", "-",
-                 f"{job.get('company', '')} {job.get('title', '')}".lower()).strip("-")
-    stem = stem[:80].rstrip("-")
+    stem = slug_stem(job)
     digest_len = 6 if stem else 12
     s = stem or "posting"
     return f"{s}-{hashlib.sha256(key.encode()).hexdigest()[:digest_len]}"
@@ -883,6 +974,12 @@ def load_jobs(a):
 STALL_SECONDS = 600
 _beat = {"at": 0.0, "what": "not started"}
 
+# Set the moment the capture index reaches a terminal status ("complete" or
+# "aborted"). The watchdog rewrites the index on its tick for the whole run;
+# without this gate it could stamp "running" back over the terminal status a
+# dying run leaves behind, recreating the stale index this exists to prevent.
+_index_terminal = threading.Event()
+
 
 def beat(what):
     """Mark progress. Called once per lead, with the lead it is about to do."""
@@ -1022,6 +1119,10 @@ def main():
         read exactly like a completed run of six. A file that cannot say
         "running" cannot be trusted to mean "done".
         """
+        if status in ("running", "stalled") and _index_terminal.is_set():
+            return
+        if status in ("complete", "aborted"):
+            _index_terminal.set()
         index.write_text(json.dumps(
             {"status": status, "stamp": stamp, "leads": len(jobs),
              "considered": len(saved) + len(unread) + len(dropped),
@@ -1036,6 +1137,23 @@ def main():
     threading.Thread(target=watchdog, args=(write_index, a.no_wake),
                      daemon=True).start()
     write_index("running")
+
+    def _close_index():
+        # A run that dies without reaching "complete" must not leave the
+        # index saying "running" forever. The 900 second timeout kill in
+        # topup88 on 2026-10-16 left capture-2026-10-16-backlog.json in
+        # exactly that state, and every later reader took a dead run for a
+        # live one. SIGTERM and SIGHUP are converted to SystemExit by the
+        # handler at the bottom of this file and crashes unwind the same
+        # way, so an atexit hook sees every end except SIGKILL and power
+        # loss, which no in-process code can report.
+        if not _index_terminal.is_set():
+            try:
+                write_index("aborted")
+            except Exception:
+                pass
+
+    atexit.register(_close_index)
     # Decide what actually needs the network before opening any connections.
     # Skipping is a filesystem check, and doing it up front means the worker
     # pool is sized against real work instead of against a list that is mostly
@@ -1045,6 +1163,29 @@ def main():
         cached_path = POSTINGS / f"{slugify(j)}.md"
         if not cached_path.exists():
             cached_path = matching_capture(j, identity_index)
+            if cached_path is not None and recorded_match(j, identity_index) is not None:
+                # A recorded link (URL, source id, or a prior run's capture
+                # record) found this file, but the file may not name this
+                # lead's ids: capture records get overwritten and old
+                # frontmatter names only the capturing id. Write the alias
+                # onto the file so the link survives on the file itself.
+                # A stem-only match is a guess about a repost and is used
+                # for this run's skip, never written onto the file.
+                try:
+                    fields = capture_frontmatter(cached_path)
+                    named = source_identity_keys(
+                        fields.get("url"), fields.get("source_job_id"),
+                        str(fields.get("aliases") or ""))
+                    lead_ids = j.get("sourceIds") or []
+                    if isinstance(lead_ids, str):
+                        lead_ids = [lead_ids]
+                    mine = source_identity_keys(j.get("id"), *lead_ids)
+                    if mine - named:
+                        note_alias(cached_path, j)
+                        register_capture(cached_path, identity_index)
+                except Exception as e:
+                    print(f"  alias not recorded on {cached_path.name}: "
+                          f"{type(e).__name__}: {e}", file=sys.stderr)
         if not a.refresh and cached_path is not None and cached_path.exists():
             try:
                 saved.append(cached_posting_record(j, cached_path))
@@ -1186,6 +1327,14 @@ def main():
                                    "error": f"worker died: {type(e).__name__}: {e}"})
     except BaseException:
         pool.shutdown(wait=False, cancel_futures=True)
+        # Terminal status now, on the way out, not at interpreter shutdown:
+        # the atexit hook below is only a backstop, because the pool's own
+        # exit handling joins any wedged worker first and a harder kill in
+        # between would leave "running" behind.
+        try:
+            write_index("aborted")
+        except Exception:
+            pass
         raise
     pool.shutdown(wait=True)
 
