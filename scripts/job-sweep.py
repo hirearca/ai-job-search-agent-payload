@@ -243,21 +243,26 @@ def _request_budget():
 
 
 def _source_cooldown(source, error=None):
-    from email.utils import parsedate_to_datetime
-    seconds = 900.0
-    retry = (getattr(error, "headers", None) or {}).get("Retry-After", "")
-    if retry:
-        try:
-            seconds = max(seconds, float(retry))
-        except ValueError:
-            try:
-                seconds = max(seconds, parsedate_to_datetime(retry).timestamp() - time.time())
-            except (ValueError, TypeError, OverflowError):
-                pass
+    """The source said stop: write its cooldown through the budget layer's one rule.
+
+    The length is decided in request_budget.throttle, the same call the
+    capture makes, so the two processes never disagree about how long "slow
+    down" lasts. For LinkedIn that is 900 seconds on a first 429 or 403 and
+    double on each consecutive one; for Adzuna it is the fixed 900 seconds it
+    always was. Retry-After wins when longer.
+    """
     try:
-        _request_budget().cooldown(source, seconds)
+        _request_budget().throttle(source, error)
     except Exception as exc:
         print(f"  {source}: failed to persist cooldown ({type(exc).__name__})", file=sys.stderr)
+
+
+def _source_recovered(source):
+    """A real page came back: clear the strike ladder for this source."""
+    try:
+        _request_budget().clear_strikes(source)
+    except Exception as exc:
+        print(f"  {source}: failed to clear strikes ({type(exc).__name__})", file=sys.stderr)
 
 
 def _source_request(source, url, run_counts):
@@ -601,6 +606,10 @@ def src_linkedin(days):
                         return out
                     state["done"] = True
                     continue
+                # Cards came back, so LinkedIn is talking to us again: the
+                # strike ladder in the shared journal starts over. A challenge
+                # page never reaches this line.
+                _source_recovered("linkedin")
                 state["pages"] += 1
                 page_ids = set()
                 for c in cards:

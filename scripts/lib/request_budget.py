@@ -18,6 +18,37 @@ class BudgetStateError(RuntimeError):
     pass
 
 
+# One rule for "the source said stop", shared by the sweep and the capture.
+# A fixed 900 second cooldown taught the kit to re-offend: on 2026-10-16 the
+# live run waited out the 900 seconds and the very next LinkedIn fetch drew a
+# fresh 429, because LinkedIn's real window is longer than that. Consecutive
+# 429 or 403 strikes inside a rolling 24 hours now double the cooldown, 900,
+# 1800, 3600, up to six hours. A successful fetch clears the strikes, and so
+# does a day without one. Retry-After still wins when it asks for longer.
+# Only LinkedIn escalates; Adzuna keeps its fixed 900 seconds exactly as before.
+COOLDOWN_SECONDS = 900.0
+COOLDOWN_CAP_SECONDS = 21600.0
+STRIKE_WINDOW_SECONDS = 86400.0
+STRIKE_CODES = (429, 403)
+ESCALATING_SOURCES = ("linkedin",)
+
+
+def retry_after_seconds(error, clock=time.time):
+    """Seconds the source asked for in Retry-After, or None when it did not."""
+    retry = (getattr(error, "headers", None) or {}).get("Retry-After", "")
+    if not retry:
+        return None
+    try:
+        return float(retry)
+    except ValueError:
+        pass
+    from email.utils import parsedate_to_datetime
+    try:
+        return parsedate_to_datetime(retry).timestamp() - float(clock())
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
 def _default_state_path() -> Path:
     """Kit default: the journal lives inside job-search-kit/ (KIT_STATE_DIR env overrides)."""
     override = os.environ.get("KIT_STATE_DIR")
@@ -38,7 +69,7 @@ class SourceRequestBudget:
 
     def _read(self):
         if not self.path.exists():
-            return {"version": 1, "events": [], "cooldowns": {}}
+            return {"version": 1, "events": [], "cooldowns": {}, "strikes": {}}
         try:
             value = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
@@ -51,6 +82,16 @@ class SourceRequestBudget:
                 raise BudgetStateError(f"malformed request budget state: {self.path}")
         for cooldown in value["cooldowns"].values():
             if type(cooldown) not in (int, float) or not math.isfinite(float(cooldown)):
+                raise BudgetStateError(f"malformed request budget state: {self.path}")
+        # Journals written before 2026-10-16 have no strikes block. Missing is
+        # fine and means no strikes; present but malformed is the same hard
+        # stop as the rest of the file.
+        strikes = value.setdefault("strikes", {})
+        if not isinstance(strikes, dict):
+            raise BudgetStateError(f"malformed request budget state: {self.path}")
+        for strike in strikes.values():
+            if (not isinstance(strike, dict) or type(strike.get("count")) is not int or strike["count"] < 1
+                    or type(strike.get("at")) not in (int, float) or not math.isfinite(float(strike["at"]))):
                 raise BudgetStateError(f"malformed request budget state: {self.path}")
         return value
 
@@ -110,6 +151,46 @@ class SourceRequestBudget:
             state["cooldowns"][source] = max(float(state["cooldowns"].get(source, 0) or 0), float(self.clock()) + seconds)
             self._write(state)
 
+    def throttle(self, source: str, error=None) -> float:
+        """The source said stop: record the strike, write the cooldown, return its length.
+
+        The sweep and the capture both call this instead of choosing a number
+        themselves, so "how long does slow down last" has exactly one answer.
+        A 429 or 403 from an escalating source counts as a strike; any other
+        error, or none (the sweep's challenge page), gets the base cooldown and
+        leaves the strike count alone. Retry-After wins when it is longer.
+        """
+        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.lock_path.open("a+", encoding="utf-8") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            state = self._read()
+            now = float(self.clock())
+            seconds = COOLDOWN_SECONDS
+            if source in ESCALATING_SOURCES and getattr(error, "code", None) in STRIKE_CODES:
+                prior = state["strikes"].get(source)
+                count = 1
+                if prior is not None and now - float(prior["at"]) < STRIKE_WINDOW_SECONDS:
+                    count = prior["count"] + 1
+                state["strikes"][source] = {"count": count, "at": now}
+                seconds = min(COOLDOWN_SECONDS * 2 ** (count - 1), COOLDOWN_CAP_SECONDS)
+            retry = retry_after_seconds(error, self.clock)
+            if retry is not None:
+                seconds = max(seconds, retry)
+            state["cooldowns"][source] = max(float(state["cooldowns"].get(source, 0) or 0), now + seconds)
+            self._write(state)
+            return seconds
+
+    def clear_strikes(self, source: str) -> None:
+        """A request got through: the source is talking to us again, start the ladder over."""
+        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.lock_path.open("a+", encoding="utf-8") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            state = self._read()
+            if source not in state["strikes"]:
+                return
+            del state["strikes"][source]
+            self._write(state)
+
 
 # --- Kit addition: minimal CLI (not in production) ---
 if __name__ == "__main__":
@@ -150,8 +231,11 @@ if __name__ == "__main__":
             state = budget._read()
             now = budget.clock()
             recent = [e for e in state["events"] if e["source"] == source and now - e["at"] < 86400]
+            strike = state["strikes"].get(source)
+            live = strike is not None and now - strike["at"] < STRIKE_WINDOW_SECONDS
             print(json.dumps({"source": source, "last_24h": len(recent),
-                              "cooldown_until": state["cooldowns"].get(source)}, indent=1))
+                              "cooldown_until": state["cooldowns"].get(source),
+                              "strikes": strike["count"] if live else 0}, indent=1))
         else:
             sys.exit(_usage())
     except BudgetStateError as exc:

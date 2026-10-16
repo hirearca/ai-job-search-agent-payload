@@ -3569,6 +3569,294 @@ sw=$(grep -n 'job-sweep.py --source linkedin --source adzuna' "$KIT/skills/job-s
   && ok "job-sourcing 1.8.4: backlog capture is ordered before the new search" \
   || bad "job-sourcing backlog-first ordering"
 
+# 82. Capture recognizes the three on-disk shapes the 2026-10-16 restart
+# missed, with no network fetch. Run 1 (network faked) captures WSP under
+# li-4469498506 and dedupes li-4469612189 onto the same file by JD hash, and
+# a --url capture with --url-id writes source_job_id for a URL that carries no
+# id. A hand-written older capture carries an aliases line for a later id
+# (the Co-operators shape). Run 2 (network tripwired) must project all three
+# from disk: three saved, none unread, zero requests, no new journal events.
+BK4="$T/backlog-kit-cache"
+mkdir -p "$BK4/sweeps" "$BK4/postings"
+cp "$BK/config.json" "$BK4/config.json"
+cat > "$BK4/sweeps/sweep-2026-10-16-r1.json" <<'EOF'
+{"stamp": "2026-10-16-r1", "days": 0, "backlog": true, "jobs": [
+ {"source": "linkedin", "id": "li-4469498506", "title": "Senior Technical Manager, Commercial Management", "company": "WSP in Canada",
+  "location": "Canada", "url": "https://ca.linkedin.com/jobs/view/senior-technical-manager-commercial-management-at-wsp-in-canada-4469498506?position=3&pageNum=24&trackingId=abc"},
+ {"source": "linkedin", "id": "li-4469612189", "title": "Senior Technical Manager, Commercial Management", "company": "WSP in Canada",
+  "location": "Canada", "url": "https://ca.linkedin.com/jobs/view/senior-technical-manager-commercial-management-at-wsp-in-canada-4469612189?position=10&pageNum=23&trackingId=def"}],
+ "verifyLocation": []}
+EOF
+cat > "$BK4/sweeps/sweep-2026-10-16-r2.json" <<'EOF'
+{"stamp": "2026-10-16-r2", "days": 0, "backlog": true, "jobs": [
+ {"source": "linkedin", "id": "li-4469612189", "title": "Senior Technical Manager, Commercial Management", "company": "WSP in Canada",
+  "location": "Canada", "url": "https://ca.linkedin.com/jobs/view/senior-technical-manager-commercial-management-at-wsp-in-canada-4469612189?position=10&pageNum=23&trackingId=def"},
+ {"source": "linkedin", "id": "li-4470620711", "title": "Senior Manager, Actuarial Client Pricing & Support", "company": "Co-operators",
+  "location": "Burlington, Ontario, Canada", "url": "https://ca.linkedin.com/jobs/view/senior-manager-actuarial-client-pricing-support-at-co-operators-4470620711?position=3&pageNum=6"},
+ {"source": "linkedin", "id": "li-4478761476", "title": "Manager, Finance, Performance & Analytics", "company": "Stevenson Memorial Hospital",
+  "location": "Alliston, Ontario, Canada", "url": "https://ca.linkedin.com/jobs/view/manager-finance-performance-analytics-at-stevenson-memorial-hospital-4478761476?position=5&pageNum=0"}],
+ "verifyLocation": []}
+EOF
+cat > "$BK4/postings/co-operators-senior-manager-actuarial-client-pricing-support-d78f87.md" <<'EOF'
+---
+company: Co-operators
+title: Senior Manager, Actuarial Client Pricing & Support
+url: https://ca.linkedin.com/jobs/view/senior-manager-actuarial-client-pricing-support-at-co-operators-4457519566?position=7&pageNum=7
+source: linkedin
+posted: 2026-10-03
+location: Burlington, Ontario, Canada
+location_verdict: elsewhere
+sweep_band: none published
+captured: 2026-10-03 10:31 EDT
+jd_sha256: 1a413434e8e4bec86d54b510478458d010c724806e657d564f85892ea144f236
+jd_chars: 4396
+jd_origin: fetched
+aliases: li-4470620711
+---
+
+# Senior Manager, Actuarial Client Pricing & Support at Co-operators
+
+## Scan
+
+Nothing matched. Read the description.
+
+## Description, as published
+
+Complete and untrimmed. Do not edit this section by hand.
+
+Lead the actuarial pricing support team in Burlington, Ontario.
+EOF
+JOB_SEARCH_KIT="$BK4" KIT_STATE_DIR="$BK4" python3 - "$KIT/scripts/job-capture.py" "$BK4" <<'PYEOF' 2>/dev/null \
+  && ok "capture: JD-hash sibling, aliased older capture and --url-id capture are all projected from disk without a fetch" \
+  || bad "capture cache shapes recognized"
+import io, json, pathlib, sys, urllib.request
+script, bk = sys.argv[1], pathlib.Path(sys.argv[2])
+src = open(script).read().split('if __name__ == "__main__"')[0]
+body = " ".join(["Own the monthly forecast for a growing division in Toronto, Ontario."] * 8)
+
+def load():
+    g = {'__name__': 'capture_under_test', '__file__': script}
+    exec(compile(src, script, 'exec'), g)
+    g["LINKEDIN_MIN_INTERVAL"] = 0.0
+    g["DEFAULT_PACE"] = 0.0
+    return g
+
+def run(g, argv):
+    sys.argv = ["job-capture.py", *argv, "--no-wake"]
+    sys.stdout = io.StringIO()
+    try:
+        rc = g["main"]()
+    finally:
+        sys.stdout = sys.__stdout__
+    assert rc == 0, rc
+
+class R:
+    def __init__(s, b): s.b = b
+    def read(s): return s.b
+calls = []
+def fake(req, timeout=None):
+    calls.append(req.full_url)
+    if "linkedin" in req.full_url:
+        return R(f'<div class="show-more-less-html__markup">{body}</div>'.encode())
+    # a different JD, so the --url capture writes its own file instead of
+    # deduping onto WSP by hash
+    return R(f'<main>Hospital finance. {body}</main>'.encode())
+urllib.request.urlopen = fake
+
+# run 1: two WSP ids with one JD, then a --url capture whose URL has no id
+run(load(), ["--from-daily", "2026-10-16-r1"])
+idx = json.load(open(bk / "postings" / "capture-2026-10-16-r1.json"))
+assert idx["status"] == "complete" and len(idx["saved"]) == 2 and idx["unread"] == [], idx
+by_id = {s["id"]: s for s in idx["saved"]}
+assert by_id["li-4469612189"]["jd_origin"] == "cache:jd-hash", by_id
+assert by_id["li-4469612189"]["file"] == by_id["li-4469498506"]["file"], by_id
+wsp = pathlib.Path(by_id["li-4469498506"]["file"]).read_text()
+assert "\nsource_job_id: li-4469498506\n" in wsp, wsp[:600]
+assert "\naliases: li-4469612189\n" in wsp, wsp[:600]
+assert "## Description, as published" in wsp
+run(load(), ["--url", "https://careers.example.org/stevenson/finance-manager",
+             "--url-id", "li-4478761476", "--url-company", "Stevenson Memorial Hospital",
+             "--url-title", "Manager, Finance, Performance & Analytics",
+             "--url-location", "Alliston, Ontario, Canada"])
+single = json.load(open(bk / "postings" / "capture-single.json"))
+assert len(single["saved"]) == 1 and single["unread"] == [], single
+stev = pathlib.Path(single["saved"][0]["file"]).read_text()
+assert "\nsource_job_id: li-4478761476\n" in stev, stev[:600]
+assert len(calls) == 3, calls
+events_after_run1 = len(json.load(open(bk / "request-budget.json"))["events"])
+
+# run 2: a fresh process, the network tripwired, all three must come from disk
+def tripwire(req, timeout=None):
+    calls.append(req.full_url)
+    raise AssertionError("network touched for a lead already on disk")
+urllib.request.urlopen = tripwire
+g2 = load()
+index = g2["capture_identity_index"]()
+for jid in ("li-4469612189", "li-4470620711", "li-4478761476"):
+    assert g2["matching_capture"]({"id": jid}, index) is not None, (jid, index["source"])
+run(g2, ["--from-daily", "2026-10-16-r2"])
+idx2 = json.load(open(bk / "postings" / "capture-2026-10-16-r2.json"))
+assert idx2["status"] == "complete" and idx2["unread"] == [] and idx2["dropped"] == [], idx2
+assert sorted(s["id"] for s in idx2["saved"]) == ["li-4469612189", "li-4470620711", "li-4478761476"], idx2["saved"]
+assert all(s["jd_origin"].startswith("cache:") for s in idx2["saved"]), idx2["saved"]
+assert all(pathlib.Path(s["file"]).exists() for s in idx2["saved"]), idx2["saved"]
+assert len(calls) == 3, calls
+assert len(json.load(open(bk / "request-budget.json"))["events"]) == events_after_run1
+PYEOF
+
+# 83. Bounded cooldown escalation in the budget layer. On 2026-10-16 the
+# 900 second cooldown expired and the very next LinkedIn fetch drew a fresh
+# 429: LinkedIn's window is longer than 900 seconds. Consecutive 429/403
+# strikes inside 24 hours double the cooldown, 900, 1800, 3600, up to the
+# 21600 cap; a success clears the ladder; a day without a strike clears it;
+# Retry-After wins only when longer; Adzuna keeps its fixed 900.
+python3 - "$KIT/scripts/lib" "$T/escalation" <<'PYEOF' 2>/dev/null \
+  && ok "budget: LinkedIn strikes double the cooldown to a 6 hour cap, reset on success, Retry-After wins when longer" \
+  || bad "budget cooldown escalation"
+import json, pathlib, sys, urllib.error
+sys.path.insert(0, sys.argv[1])
+from request_budget import SourceRequestBudget, BudgetStateError
+root = pathlib.Path(sys.argv[2]); root.mkdir()
+path = root / "request-budget.json"
+now = [1_000_000.0]
+b = SourceRequestBudget(path, clock=lambda: now[0], sleeper=lambda s: None)
+def err(code, **headers):
+    return urllib.error.HTTPError("https://www.linkedin.com/x", code, "stop", headers, None)
+def state(): return json.load(open(path))
+
+# ladder: 900, then doubling on each strike inside the window, capped at 21600
+assert b.throttle("linkedin", err(429)) == 900
+assert state()["cooldowns"]["linkedin"] == now[0] + 900 and state()["strikes"]["linkedin"]["count"] == 1
+now[0] += 1000
+assert b.throttle("linkedin", err(429)) == 1800, "second strike inside 24h doubles"
+assert state()["cooldowns"]["linkedin"] == now[0] + 1800
+now[0] += 2000
+assert b.throttle("linkedin", err(403)) == 3600, "403 is a strike too"
+for expected in (7200, 14400, 21600, 21600, 21600):
+    now[0] += 100
+    assert b.throttle("linkedin", err(429)) == expected, expected
+assert state()["cooldowns"]["linkedin"] == now[0] + 21600, "cap holds"
+assert state()["strikes"]["linkedin"]["count"] == 8
+
+# the hard stop is unchanged: an active cooldown raises before any request
+try:
+    b.reserve("linkedin", min_interval=5)
+    raise SystemExit("reserve did not stop on the cooldown")
+except BudgetStateError as e:
+    assert "linkedin cooldown active" in str(e), e
+
+# success resets the ladder
+b.clear_strikes("linkedin")
+assert "linkedin" not in state()["strikes"]
+now[0] += 30000
+assert b.throttle("linkedin", err(429)) == 900, "after a success the ladder starts over"
+
+# Retry-After longer than the escalated value still wins; shorter does not
+now[0] += 10
+assert b.throttle("linkedin", err(429, **{"Retry-After": "5000"})) == 5000
+assert state()["cooldowns"]["linkedin"] == now[0] + 5000
+now[0] += 10
+assert b.throttle("linkedin", err(429, **{"Retry-After": "100"})) == 3600, "third strike beats a short Retry-After"
+
+# a day without a strike clears it
+now[0] += 86401
+assert b.throttle("linkedin", err(429)) == 900 and state()["strikes"]["linkedin"]["count"] == 1
+
+# other LinkedIn errors and the challenge page get the base cooldown, no strike
+now[0] += 10
+assert b.throttle("linkedin", err(500)) == 900 and state()["strikes"]["linkedin"]["count"] == 1
+assert b.throttle("linkedin", None) == 900 and state()["strikes"]["linkedin"]["count"] == 1
+
+# Adzuna is untouched: fixed 900, never a strike
+now[0] += 10
+assert b.throttle("adzuna", err(429)) == 900
+now[0] += 10
+assert b.throttle("adzuna", err(429)) == 900 and "adzuna" not in state()["strikes"]
+assert state()["cooldowns"]["adzuna"] == now[0] + 900
+
+# a journal written before strikes existed still loads
+path.write_text(json.dumps({"version": 1, "events": [], "cooldowns": {}}))
+assert b._read()["strikes"] == {}
+assert b.throttle("linkedin", err(429)) == 900
+PYEOF
+
+# 84. The sweep and the capture share one ladder: a capture 429 is strike
+# one, the sweep's _source_cooldown on the next 429 is strike two and doubles
+# the cooldown, a successful capture fetch clears the strikes, and the sweep
+# clears them the same way. Adzuna through the sweep stays at 900.
+BK5="$T/backlog-kit-ladder"
+mkdir -p "$BK5/sweeps" "$BK5/postings"
+cp "$BK/config.json" "$BK5/config.json"
+cat > "$BK5/sweeps/sweep-2026-10-16-backlog.json" <<'EOF'
+{"stamp": "2026-10-16-backlog", "days": 0, "backlog": true, "jobs": [
+ {"source": "linkedin", "id": "li-3001", "title": "Finance Manager", "company": "Northwind",
+  "location": "Toronto, Ontario, Canada", "url": "https://ca.linkedin.com/jobs/view/finance-manager-at-northwind-4451173301"}],
+ "verifyLocation": []}
+EOF
+JOB_SEARCH_KIT="$BK5" KIT_STATE_DIR="$BK5" python3 - "$KIT/scripts/job-capture.py" "$KIT/scripts/job-sweep.py" "$BK5" <<'PYEOF' 2>/dev/null \
+  && ok "sweep and capture: one strike ladder in the shared journal, cleared by either side's success" \
+  || bad "shared strike ladder"
+import io, json, pathlib, sys, time, urllib.error, urllib.request
+cap_script, sweep_script, bk = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
+journal = bk / "request-budget.json"
+def state(): return json.load(open(journal))
+src = open(cap_script).read().split('if __name__ == "__main__"')[0]
+cap = {'__name__': 'capture_under_test', '__file__': cap_script}
+exec(compile(src, cap_script, 'exec'), cap)
+ssrc = open(sweep_script).read().split('if __name__')[0]
+sweep = {'__name__': 'sweep_under_test', '__file__': sweep_script}
+exec(compile(ssrc, sweep_script, 'exec'), sweep)
+
+def run_capture():
+    sys.argv = ["job-capture.py", "--from-daily", "2026-10-16-backlog", "--no-wake", "--refresh"]
+    sys.stdout = io.StringIO()
+    try:
+        rc = cap["main"]()
+    finally:
+        sys.stdout = sys.__stdout__
+    assert rc == 0, rc
+    return json.load(open(bk / "postings" / "capture-2026-10-16-backlog.json"))
+
+# strike one: capture draws a 429
+def deny(req, timeout=None):
+    raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, None)
+urllib.request.urlopen = deny
+t0 = time.time()
+idx = run_capture()
+assert len(idx["unread"]) == 1 and "429" in idx["unread"][0]["error"], idx
+assert state()["strikes"]["linkedin"]["count"] == 1, state()
+assert t0 + 900 - 1 <= state()["cooldowns"]["linkedin"] <= time.time() + 900 + 1, state()
+
+# strike two: the sweep's cooldown call on the next 429 doubles it
+t1 = time.time()
+sweep["_source_cooldown"]("linkedin", urllib.error.HTTPError("u", 429, "stop", {}, None))
+assert state()["strikes"]["linkedin"]["count"] == 2, state()
+assert t1 + 1800 - 1 <= state()["cooldowns"]["linkedin"] <= time.time() + 1800 + 1, state()
+
+# the sweep clears the ladder when cards come back
+sweep["_source_recovered"]("linkedin")
+assert "linkedin" not in state()["strikes"], state()
+
+# a successful capture fetch clears it too: plant a strike, open the gate, fetch
+sweep["_source_cooldown"]("linkedin", urllib.error.HTTPError("u", 429, "stop", {}, None))
+assert state()["strikes"]["linkedin"]["count"] == 1
+s = state(); s["cooldowns"]["linkedin"] = 0; journal.write_text(json.dumps(s))
+body = " ".join(["Own the monthly forecast for a growing division in Toronto, Ontario."] * 8)
+class R:
+    def read(s): return f'<div class="show-more-less-html__markup">{body}</div>'.encode()
+urllib.request.urlopen = lambda req, timeout=None: R()
+idx = run_capture()
+assert len(idx["saved"]) == 1 and idx["unread"] == [], idx
+assert "linkedin" not in state()["strikes"], state()
+
+# Adzuna through the sweep: fixed 900 twice, never a strike
+t2 = time.time()
+sweep["_source_cooldown"]("adzuna", urllib.error.HTTPError("u", 429, "stop", {}, None))
+sweep["_source_cooldown"]("adzuna", urllib.error.HTTPError("u", 429, "stop", {}, None))
+assert t2 + 900 - 1 <= state()["cooldowns"]["adzuna"] <= time.time() + 900 + 1, state()
+assert "adzuna" not in state()["strikes"], state()
+PYEOF
+
 # 2026-10-06: skill-receipt mechanism. The dogfood agent ran resume tailoring
 # without loading resume-tailor and asked the buyer where the render script
 # is, instead of reading step 8. `kit start` writes a receipt; kit scripts

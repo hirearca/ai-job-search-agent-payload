@@ -141,7 +141,6 @@ _last_hit = {}
 # same cooldown the sweep writes, so whichever process is next stops before it
 # asks. LinkedIn only: Adzuna's pacing stays exactly as it was.
 LINKEDIN_MIN_INTERVAL = 5.0
-LINKEDIN_COOLDOWN_SECONDS = 900.0
 _linkedin_budget_state = None
 
 
@@ -153,27 +152,27 @@ def _linkedin_budget():
 
 
 def _linkedin_cooldown(error=None):
-    """Write the shared LinkedIn cooldown: 900 seconds, or Retry-After if longer.
+    """Write the shared LinkedIn cooldown through the budget layer's one rule.
 
-    The same rule as the sweep's _source_cooldown, so the two processes agree
-    on how long "slow down" lasts. Failing to persist it is reported, not
-    fatal: the request that triggered it is already on its way up as an error.
+    The length is the budget layer's call (request_budget.throttle): 900
+    seconds for a first strike, doubling on consecutive 429s and 403s, with
+    Retry-After winning when longer. The sweep's _source_cooldown goes through
+    the same call, so the two processes agree on how long "slow down" lasts.
+    Failing to persist it is reported, not fatal: the request that triggered
+    it is already on its way up as an error.
     """
-    from email.utils import parsedate_to_datetime
-    seconds = LINKEDIN_COOLDOWN_SECONDS
-    retry = (getattr(error, "headers", None) or {}).get("Retry-After", "")
-    if retry:
-        try:
-            seconds = max(seconds, float(retry))
-        except ValueError:
-            try:
-                seconds = max(seconds, parsedate_to_datetime(retry).timestamp() - time.time())
-            except (ValueError, TypeError, OverflowError):
-                pass
     try:
-        _linkedin_budget().cooldown("linkedin", seconds)
+        _linkedin_budget().throttle("linkedin", error)
     except Exception as exc:
         print(f"  linkedin: failed to persist cooldown ({type(exc).__name__})", file=sys.stderr)
+
+
+def _linkedin_success():
+    """A LinkedIn page came back: clear the strike ladder in the shared journal."""
+    try:
+        _linkedin_budget().clear_strikes("linkedin")
+    except Exception as exc:
+        print(f"  linkedin: failed to clear strikes ({type(exc).__name__})", file=sys.stderr)
 
 # ------------------------------------------------------- standing kills
 # Two standing decisions, and only two. Everything else is left for the read,
@@ -320,6 +319,44 @@ def capture_frontmatter(path):
     return fields
 
 
+def identity_tokens(job):
+    """The identities a lead carries: its id and every source id the ledger merged into it.
+
+    A lead with no id at all (a bare --url capture) is identified by its
+    canonical URL instead, so the file still has something to be found by.
+    """
+    source_ids = job.get("sourceIds") or []
+    if isinstance(source_ids, str):
+        source_ids = [source_ids]
+    tokens = []
+    for value in [job.get("id"), *source_ids]:
+        value = str(value or "").strip()
+        if value and value not in tokens:
+            tokens.append(value)
+    return tokens or [t for t in [canonical_url(job.get("url"))] if t]
+
+
+def index_capture(fields, path, index):
+    """Enter one posting file's identities into the index, first writer wins."""
+    url = canonical_url(fields.get("url"))
+    digest = str(fields.get("jd_sha256") or "").strip().lower()
+    if url:
+        index["url"].setdefault(url, path)
+    if re.fullmatch(r"[0-9a-f]{64}", digest):
+        index["hash"].setdefault(digest, path)
+    # aliases are the other ids this JD was captured under. On 2026-10-16
+    # three leads sat on disk as JD-hash siblings of an earlier capture, and
+    # the only record linking the new id to the file was the run index, which
+    # the restart overwrote. The file now carries the link itself.
+    aliases = str(fields.get("aliases") or "").split()
+    for alias in aliases:
+        alias_url = canonical_url(alias) if "://" in alias else ""
+        if alias_url:
+            index["url"].setdefault(alias_url, path)
+    for key in source_identity_keys(fields.get("url"), fields.get("source_job_id"), *aliases):
+        index["source"].setdefault(key, path)
+
+
 def capture_identity_index(paths=None):
     """Index existing complete captures by canonical URL, source ID and JD hash."""
     index = {"url": {}, "source": {}, "hash": {}}
@@ -329,14 +366,7 @@ def capture_identity_index(paths=None):
             fields = capture_frontmatter(path)
         except OSError:
             continue
-        url = canonical_url(fields.get("url"))
-        digest = str(fields.get("jd_sha256") or "").strip().lower()
-        if url:
-            index["url"].setdefault(url, path)
-        if re.fullmatch(r"[0-9a-f]{64}", digest):
-            index["hash"].setdefault(digest, path)
-        for key in source_identity_keys(fields.get("url"), fields.get("source_job_id")):
-            index["source"].setdefault(key, path)
+        index_capture(fields, path, index)
     return index
 
 
@@ -355,15 +385,41 @@ def matching_capture(job, index):
 
 
 def register_capture(path, index):
-    fields = capture_frontmatter(path)
-    url = canonical_url(fields.get("url"))
-    digest = str(fields.get("jd_sha256") or "").strip().lower()
-    if url:
-        index["url"].setdefault(url, path)
-    if re.fullmatch(r"[0-9a-f]{64}", digest):
-        index["hash"].setdefault(digest, path)
-    for key in source_identity_keys(fields.get("url"), fields.get("source_job_id")):
-        index["source"].setdefault(key, path)
+    index_capture(capture_frontmatter(path), path, index)
+
+
+def note_alias(path, job):
+    """Record on the posting file that this lead's JD is the one it already holds.
+
+    Called when a fetched JD hashes to a file captured under another id. Run 1
+    on 2026-10-16 projected WSP li-4469612189, Co-operators li-4470620711 and
+    Stevenson li-4478761476 onto their siblings' files this way and wrote the
+    link nowhere durable; the restart could not see it and parked all three
+    behind the LinkedIn cooldown with their JDs sitting on disk. Only the
+    frontmatter changes: the description below it is never touched.
+    """
+    text = path.read_text()
+    match = re.match(r"^---\n(.*?)\n---", text, re.S)
+    if not match:
+        return False
+    lines = match.group(1).splitlines()
+    own = {str(v).strip() for k, v in (ln.split(":", 1) for ln in lines if ":" in ln)
+           if k.strip() == "source_job_id"}
+    fresh = [t for t in identity_tokens(job) if t not in own]
+    for i, line in enumerate(lines):
+        if line.startswith("aliases:"):
+            have = line.split(":", 1)[1].split()
+            fresh = [t for t in fresh if t not in have]
+            if not fresh:
+                return False
+            lines[i] = "aliases: " + " ".join(have + fresh)
+            break
+    else:
+        if not fresh:
+            return False
+        lines.append("aliases: " + " ".join(fresh))
+    path.write_text(text[:match.start(1)] + "\n".join(lines) + text[match.end(1):])
+    return True
 
 
 _pace_lock = threading.Lock()
@@ -416,7 +472,7 @@ def fetch(url, tries=4):
                 time.sleep(wait)
             _last_hit[host] = time.monotonic()
             try:
-                return urllib.request.urlopen(
+                page = urllib.request.urlopen(
                     urllib.request.Request(url, headers=HEADERS),
                     timeout=30).read().decode("utf-8", "ignore")
             except urllib.error.HTTPError as e:
@@ -436,6 +492,12 @@ def fetch(url, tries=4):
                 if attempt == tries - 1:
                     raise
                 time.sleep(5 * (2 ** attempt))
+            else:
+                if linkedin:
+                    # LinkedIn answered. Whatever strikes the journal held are
+                    # over; the next 429 starts the ladder at 900 again.
+                    _linkedin_success()
+                return page
 
 
 def jd_text(url, carried=""):
@@ -696,6 +758,12 @@ def write_posting(job, text, verdict, origin):
         f"company: {job.get('company', '')}",
         f"title: {job.get('title', '')}",
         f"url: {job.get('url', '')}",
+        # The lead's own id, and any sibling ids the ledger merged into it.
+        # The index reader looked for source_job_id since the cache index was
+        # built, but nothing ever wrote it: a --url capture whose URL carried
+        # no id left a file no later run could connect to its lead.
+        f"source_job_id: {job.get('id', '')}",
+        f"aliases: {' '.join(t for t in identity_tokens(job) if t != str(job.get('id') or ''))}",
         f"source: {job.get('source', '')}",
         f"posted: {job.get('posted', '')}",
         f"location: {job.get('location', '')}",
@@ -1032,6 +1100,14 @@ def main():
                 row = cached_posting_record(j, prior)
                 row["jd_origin"] = "cache:jd-hash"
                 path = prior
+                # Write the link on the file, not only in this run's index:
+                # the next run must find this lead on disk without a fetch.
+                try:
+                    note_alias(prior, j)
+                    register_capture(prior, identity_index)
+                except Exception as e:
+                    print(f"  alias not recorded on {prior.name}: {type(e).__name__}: {e}",
+                          file=sys.stderr)
             else:
                 path, digest = write_posting(j, text, verdict, origin)
                 register_capture(path, identity_index)
