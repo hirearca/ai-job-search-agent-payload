@@ -422,8 +422,8 @@ PYEOF
     && grep -q "Nothing unvalidated moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 3 wires in the reading gate" \
     || bad "job-sourcing reading-gate wiring"
-  grep -q 'version: "1.8.3"' "$KIT/skills/job-sourcing/SKILL.md" \
-    && ok "job-sourcing version bumped to 1.8.3" || bad "job-sourcing version bump"
+  grep -q 'version: "1.8.4"' "$KIT/skills/job-sourcing/SKILL.md" \
+    && ok "job-sourcing version bumped to 1.8.4" || bad "job-sourcing version bump"
   grep -q 'Step 7 is not complete until every ranked role is marked decided' "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 7 decides-mark verification wired" || bad "job-sourcing Step 7 verification missing"
   # the reading prompt carries the work-mode phrase guidance and the
@@ -3112,7 +3112,7 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
 grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.3"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.4"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.6.0: main-agent review gate before hub publish" \
   || bad "job-sourcing: review gate missing"
 
@@ -3205,7 +3205,7 @@ grep -qi "omitted, never sent as null" "$KIT/references/hub-design.md" \
 # reposts, never score them blind. job-sourcing 1.7.0.)
 grep -qi "Also compare this sweep's own fresh captures by JD hash" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never score all of them blind" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.3"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.4"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.7.0: within-sweep JD-hash repost dedupe" \
   || bad "job-sourcing: within-sweep repost dedupe missing"
 
@@ -3284,7 +3284,7 @@ grep -qi 'declined in hub: <verbatim reason>' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi 'version: "1.5.0"' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "read the ledger reasons, not just the counts" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'a reason that names the employer' "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.3"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.4"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "employer veto: hub decline reasons flow verbatim into the ledger, Step 0 fires the veto on them" \
   || bad "employer-veto signal path: verbatim hub reasons missing"
 
@@ -3299,7 +3299,7 @@ grep -qi 'declined in hub: <verbatim reason>' "$KIT/skills/hub-watch/SKILL.md" \
 grep -qi 'add the employer to banned_employers' "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'a veto sitting only in deal_breakers does not stop a sweep' "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'copy it into banned_employers on the spot' "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.3"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.4"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "employer veto: vetoed employers land in banned_employers so the sweep gate drops them" \
   || bad "employer veto write location"
 
@@ -3376,9 +3376,198 @@ grep -qi "Adzuna detail failure fallback" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "seeMoreJobPostings/search" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never accept the first hit without the company check" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "A confirmed LinkedIn posting becomes the capture" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.3"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.4"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.8.3: Adzuna detail failure falls back to LinkedIn guest resolution" \
   || bad "job-sourcing: Adzuna detail fallback missing"
+
+# 77. Backlog file: --undecided writes the undecided leads as a sweep-shaped
+# report that job-capture reads with --from-daily <stamp>-backlog (dogfood
+# 2026-10-16: the morning search hit LinkedIn's 429 before capture ran and
+# 100 surfaced leads sat uncaptured until a sweep-shaped file was built by
+# hand from the ledger; this is that file as a command). Terminal states
+# stay out, and a lead with no stored URL is counted, not handed over.
+BK="$T/backlog-kit"
+mkdir -p "$BK/sweeps" "$BK/postings"
+cat > "$BK/config.json" <<'EOF'
+{"country": "ca", "universe_titles": ["Financial Analyst"],
+ "requirements": {"cities": ["Toronto"]}, "banned_employers": ["Acme Corp"]}
+EOF
+cat > "$BK/sweeps/lead-ledger.json" <<'EOF'
+{"li-1001": {"state": "surfaced", "why": "shown", "at": "2026-10-15", "firstSurfaced": "2026-10-14", "timesSurfaced": 2,
+             "company": "Northwind", "title": "Senior Financial Analyst", "location": "Toronto, Ontario, Canada",
+             "url": "https://ca.linkedin.com/jobs/view/senior-financial-analyst-at-northwind-4451173854",
+             "source": "linkedin", "sourceIds": ["li-1001"]},
+ "adzuna-5907615891": {"state": "surfaced", "why": "shown", "at": "2026-10-15", "firstSurfaced": "2026-10-15", "timesSurfaced": 1,
+             "company": "Contoso", "title": "Finance Manager", "location": "Toronto, Ontario, Canada",
+             "url": "https://www.adzuna.ca/details/5907615891?utm_medium=api",
+             "source": "adzuna", "sourceIds": ["adzuna-5907615891"]},
+ "li-1002": {"state": "decided", "why": "88 apply", "at": "2026-10-15", "firstSurfaced": "2026-10-15", "timesSurfaced": 1,
+             "company": "Fabrikam", "title": "Controller", "location": "Toronto",
+             "url": "https://ca.linkedin.com/jobs/view/1000000002", "source": "linkedin"},
+ "li-1003": {"state": "surfaced", "why": "shown", "at": "2026-10-15", "firstSurfaced": "2026-10-15", "timesSurfaced": 1,
+             "company": "NoUrl Co", "title": "Analyst"}}
+EOF
+JOB_SEARCH_KIT="$BK" KIT_STATE_DIR="$BK" python3 "$KIT/scripts/job-sweep.py" --undecided --stamp 2026-10-16 > "$T/backlog.out" 2>/dev/null
+grep -q "li-1001" "$T/backlog.out" && ! grep -q "li-1002" "$T/backlog.out" \
+  && grep -q "job-capture.py --from-daily 2026-10-16-backlog" "$T/backlog.out" \
+  && ok "backlog: --undecided still lists open leads and names the capture command" \
+  || bad "backlog --undecided listing"
+python3 - "$BK/sweeps/sweep-2026-10-16-backlog.json" <<'PYEOF' 2>/dev/null \
+  && ok "backlog: --undecided writes a sweep-shaped backlog file" \
+  || bad "backlog file shape"
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["stamp"] == "2026-10-16-backlog" and d["backlog"] is True, d
+assert d["undecided"] == 3 and d["noUrl"] == 1, d
+ids = [j["id"] for j in d["jobs"]]
+assert ids == ["li-1001", "adzuna-5907615891"], ids
+for j in d["jobs"]:
+    for k in ("source", "id", "title", "company", "location", "url", "sourceIds"):
+        assert j.get(k), (k, j)
+assert d["verifyLocation"] == [], d
+PYEOF
+JOB_SEARCH_KIT="$BK" KIT_STATE_DIR="$BK" python3 -c "
+import argparse
+src = open('$KIT/scripts/job-capture.py').read().split('def main')[0]
+g = {'__name__': 'defs', '__file__': '$KIT/scripts/job-capture.py'}
+exec(compile(src, 's', 'exec'), g)
+jobs = g['load_jobs'](argparse.Namespace(url=None, from_daily='2026-10-16-backlog'))
+assert [j['id'] for j in jobs] == ['li-1001', 'adzuna-5907615891'], jobs
+assert g['slugify'](jobs[0]).startswith('northwind-senior-financial-analyst-'), g['slugify'](jobs[0])
+" 2>/dev/null && ok "backlog: job-capture load_jobs reads the backlog file with no parser change" || bad "backlog load_jobs"
+
+# 78. Backlog capture end to end on fixture data: the backlog file from 77
+# goes through job-capture.py main() with the network faked, one LinkedIn and
+# one Adzuna lead, and both land as complete postings under a finished index.
+# The LinkedIn fetch is reserved in the shared request journal; Adzuna's is not.
+JOB_SEARCH_KIT="$BK" KIT_STATE_DIR="$BK" python3 - "$KIT/scripts/job-capture.py" "$BK" <<'PYEOF' 2>/dev/null \
+  && ok "backlog: capture of a backlog file succeeds end to end" \
+  || bad "backlog capture end to end"
+import io, json, pathlib, sys, urllib.request
+script, bk = sys.argv[1], pathlib.Path(sys.argv[2])
+src = open(script).read().split('if __name__ == "__main__"')[0]
+g = {'__name__': 'capture_under_test', '__file__': script}
+exec(compile(src, script, 'exec'), g)
+body = " ".join(["Own the monthly forecast for a growing division in Toronto, Ontario."] * 8)
+calls = []
+class R:
+    def __init__(s, b): s.b = b
+    def read(s): return s.b
+def fake(req, timeout=None):
+    calls.append(req.full_url)
+    if "linkedin" in req.full_url:
+        return R(f'<div class="show-more-less-html__markup">{body}</div>'.encode())
+    return R(f'<section class="adp-body">{body}</section>'.encode())
+urllib.request.urlopen = fake
+sys.argv = ["job-capture.py", "--from-daily", "2026-10-16-backlog", "--no-wake"]
+sys.stdout = io.StringIO()
+rc = g["main"]()
+sys.stdout = sys.__stdout__
+assert rc == 0, rc
+idx = json.load(open(bk / "postings" / "capture-2026-10-16-backlog.json"))
+assert idx["status"] == "complete" and idx["leads"] == 2, idx
+assert len(idx["saved"]) == 2 and idx["unread"] == [] and idx["dropped"] == [], idx
+assert all(pathlib.Path(s["file"]).exists() for s in idx["saved"]), idx["saved"]
+assert len(calls) == 2, calls
+assert any("linkedin.com/jobs-guest" in c for c in calls) and any("adzuna.ca/details" in c for c in calls), calls
+journal = json.load(open(bk / "request-budget.json"))
+assert [e["source"] for e in journal["events"]] == ["linkedin"], journal
+PYEOF
+
+# 79. A LinkedIn 429 in capture writes the shared cooldown and stops the
+# LinkedIn queue: one request goes out, the cooldown lands in the journal
+# the sweep reads (Retry-After honored when longer than 900s), and every
+# remaining LinkedIn lead is parked unread without a request. Pack law: on
+# a 429, stop, never score blind.
+BK2="$T/backlog-kit-429"
+mkdir -p "$BK2/sweeps" "$BK2/postings"
+cp "$BK/config.json" "$BK2/config.json"
+cat > "$BK2/sweeps/sweep-2026-10-16-backlog.json" <<'EOF'
+{"stamp": "2026-10-16-backlog", "days": 0, "backlog": true, "jobs": [
+ {"source": "linkedin", "id": "li-2001", "title": "Finance Manager", "company": "Northwind",
+  "location": "Toronto, Ontario, Canada", "url": "https://ca.linkedin.com/jobs/view/finance-manager-at-northwind-4451173001"},
+ {"source": "linkedin", "id": "li-2002", "title": "FP&A Manager", "company": "Contoso",
+  "location": "Toronto, Ontario, Canada", "url": "https://ca.linkedin.com/jobs/view/fpa-manager-at-contoso-4451173002"}],
+ "verifyLocation": []}
+EOF
+JOB_SEARCH_KIT="$BK2" KIT_STATE_DIR="$BK2" python3 - "$KIT/scripts/job-capture.py" "$BK2" <<'PYEOF' 2>/dev/null \
+  && ok "capture: LinkedIn 429 writes the shared cooldown and skips the rest of the LinkedIn queue" \
+  || bad "capture LinkedIn 429 cooldown"
+import io, json, pathlib, sys, time, urllib.error, urllib.request
+script, bk = sys.argv[1], pathlib.Path(sys.argv[2])
+src = open(script).read().split('if __name__ == "__main__"')[0]
+g = {'__name__': 'capture_under_test', '__file__': script}
+exec(compile(src, script, 'exec'), g)
+calls = []
+def fake(req, timeout=None):
+    calls.append(req.full_url)
+    raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {"Retry-After": "1200"}, None)
+urllib.request.urlopen = fake
+sys.argv = ["job-capture.py", "--from-daily", "2026-10-16-backlog", "--no-wake"]
+sys.stdout = io.StringIO()
+started = time.time()
+rc = g["main"]()
+sys.stdout = sys.__stdout__
+assert rc == 0, rc
+assert len(calls) == 1, calls
+idx = json.load(open(bk / "postings" / "capture-2026-10-16-backlog.json"))
+assert idx["status"] == "complete" and idx["saved"] == [] and len(idx["unread"]) == 2, idx
+errors = sorted(u["error"] for u in idx["unread"])
+assert errors[0].startswith("BudgetStateError: linkedin cooldown active"), errors
+assert errors[1].startswith("HTTPError:") and "429" in errors[1], errors
+journal = json.load(open(bk / "request-budget.json"))
+assert journal["cooldowns"]["linkedin"] >= started + 1200 - 1, journal
+assert [e["source"] for e in journal["events"]] == ["linkedin"], journal
+PYEOF
+
+# 80. The Adzuna capture path makes no budget calls: the shared journal is a
+# LinkedIn arrangement, and Adzuna keeps its own 20 second metronome exactly
+# as before. The budget accessor is replaced with a tripwire and the run
+# must still complete with the posting saved and no journal on disk.
+BK3="$T/backlog-kit-adzuna"
+mkdir -p "$BK3/sweeps" "$BK3/postings"
+cp "$BK/config.json" "$BK3/config.json"
+cat > "$BK3/sweeps/sweep-2026-10-16-backlog.json" <<'EOF'
+{"stamp": "2026-10-16-backlog", "days": 0, "backlog": true, "jobs": [
+ {"source": "adzuna", "id": "adzuna-5907615999", "title": "Finance Manager", "company": "Contoso",
+  "location": "Toronto, Ontario, Canada", "url": "https://www.adzuna.ca/details/5907615999?utm_medium=api"}],
+ "verifyLocation": []}
+EOF
+JOB_SEARCH_KIT="$BK3" KIT_STATE_DIR="$BK3" python3 - "$KIT/scripts/job-capture.py" "$BK3" <<'PYEOF' 2>/dev/null \
+  && ok "capture: Adzuna path makes no budget calls" \
+  || bad "capture Adzuna budget isolation"
+import io, json, pathlib, sys, urllib.request
+script, bk = sys.argv[1], pathlib.Path(sys.argv[2])
+src = open(script).read().split('if __name__ == "__main__"')[0]
+g = {'__name__': 'capture_under_test', '__file__': script}
+exec(compile(src, script, 'exec'), g)
+def tripwire():
+    raise AssertionError("budget touched on the Adzuna path")
+g["_linkedin_budget"] = tripwire
+body = " ".join(["Own the monthly forecast for a growing division in Toronto, Ontario."] * 8)
+class R:
+    def read(s): return f'<section class="adp-body">{body}</section>'.encode()
+urllib.request.urlopen = lambda req, timeout=None: R()
+sys.argv = ["job-capture.py", "--from-daily", "2026-10-16-backlog", "--no-wake"]
+sys.stdout = io.StringIO()
+rc = g["main"]()
+sys.stdout = sys.__stdout__
+assert rc == 0, rc
+idx = json.load(open(bk / "postings" / "capture-2026-10-16-backlog.json"))
+assert idx["status"] == "complete" and len(idx["saved"]) == 1 and idx["unread"] == [], idx
+assert not (bk / "request-budget.json").exists(), "Adzuna run wrote the request journal"
+PYEOF
+
+# 81. Runner order: the job-sourcing skill captures the backlog before any
+# new search, so a search 429 can no longer stop the backlog from being read.
+bl=$(grep -n 'job-sweep.py --undecided --stamp' "$KIT/skills/job-sourcing/SKILL.md" | head -1 | cut -d: -f1)
+bc=$(grep -n 'job-capture.py --from-daily [0-9-]*-backlog' "$KIT/skills/job-sourcing/SKILL.md" | head -1 | cut -d: -f1)
+sw=$(grep -n 'job-sweep.py --source linkedin --source adzuna' "$KIT/skills/job-sourcing/SKILL.md" | head -1 | cut -d: -f1)
+[ -n "$bl" ] && [ -n "$bc" ] && [ -n "$sw" ] && [ "$bl" -lt "$bc" ] && [ "$bc" -lt "$sw" ] \
+  && grep -q "Backlog first, then search" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q 'version: "1.8.4"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "job-sourcing 1.8.4: backlog capture is ordered before the new search" \
+  || bad "job-sourcing backlog-first ordering"
 
 # 2026-10-06: skill-receipt mechanism. The dogfood agent ran resume tailoring
 # without loading resume-tailor and asked the buyer where the render script

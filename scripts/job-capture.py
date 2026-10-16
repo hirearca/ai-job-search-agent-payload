@@ -70,6 +70,12 @@ KIT = pathlib.Path(os.environ.get("JOB_SEARCH_KIT",
                                      pathlib.Path(__file__).resolve().parents[1])).resolve()
 SWEEPS = KIT / "sweeps"
 POSTINGS = KIT / "postings"
+# The lib dir travels with this script, not with the KIT override, same as the
+# sweep: JOB_SEARCH_KIT redirects data while code always resolves here.
+_LIB = pathlib.Path(__file__).resolve().parent / "lib"
+if str(_LIB) not in sys.path:
+    sys.path.insert(0, str(_LIB))
+from request_budget import SourceRequestBudget  # noqa: E402
 
 
 def _buyer_config():
@@ -125,6 +131,49 @@ ADZUNA_ID = re.compile(r"(?:adzuna[-:]|/(?:details|land/ad)/)(\d{7,})", re.I)
 PACE = {"adzuna.ca": 20.0, "www.adzuna.ca": 20.0}
 DEFAULT_PACE = 1.2
 _last_hit = {}
+
+# LinkedIn pacing is shared with the sweep through the persistent request
+# journal (request-budget.json), not only the in-process gap above. The sweep
+# and the capture are two processes knocking on the same guest endpoint, and
+# on 2026-10-16 the morning search drew a 429 that capture, pacing only against
+# itself, could not see. Capture now reserves every LinkedIn request in the
+# same journal at the sweep's five second interval, and a 429 or 403 writes the
+# same cooldown the sweep writes, so whichever process is next stops before it
+# asks. LinkedIn only: Adzuna's pacing stays exactly as it was.
+LINKEDIN_MIN_INTERVAL = 5.0
+LINKEDIN_COOLDOWN_SECONDS = 900.0
+_linkedin_budget_state = None
+
+
+def _linkedin_budget():
+    global _linkedin_budget_state
+    if _linkedin_budget_state is None:
+        _linkedin_budget_state = SourceRequestBudget()
+    return _linkedin_budget_state
+
+
+def _linkedin_cooldown(error=None):
+    """Write the shared LinkedIn cooldown: 900 seconds, or Retry-After if longer.
+
+    The same rule as the sweep's _source_cooldown, so the two processes agree
+    on how long "slow down" lasts. Failing to persist it is reported, not
+    fatal: the request that triggered it is already on its way up as an error.
+    """
+    from email.utils import parsedate_to_datetime
+    seconds = LINKEDIN_COOLDOWN_SECONDS
+    retry = (getattr(error, "headers", None) or {}).get("Retry-After", "")
+    if retry:
+        try:
+            seconds = max(seconds, float(retry))
+        except ValueError:
+            try:
+                seconds = max(seconds, parsedate_to_datetime(retry).timestamp() - time.time())
+            except (ValueError, TypeError, OverflowError):
+                pass
+    try:
+        _linkedin_budget().cooldown("linkedin", seconds)
+    except Exception as exc:
+        print(f"  linkedin: failed to persist cooldown ({type(exc).__name__})", file=sys.stderr)
 
 # ------------------------------------------------------- standing kills
 # Two standing decisions, and only two. Everything else is left for the read,
@@ -352,9 +401,16 @@ def fetch(url, tries=4):
     """
     host = urllib.parse.urlparse(url).netloc.lower()
     gap = PACE.get(host, DEFAULT_PACE)
+    linkedin = "linkedin" in host
     gate = _host_gate(host)
     with gate:
         for attempt in range(tries):
+            if linkedin:
+                # Reserve in the shared journal before the request goes out. An
+                # active cooldown raises here, before any wait, which is what
+                # empties the rest of this run's LinkedIn queue onto the unread
+                # list: parked as work owing, never scored blind.
+                _linkedin_budget().reserve("linkedin", min_interval=LINKEDIN_MIN_INTERVAL)
             wait = gap - (time.monotonic() - _last_hit.get(host, -1e9))
             if wait > 0:
                 time.sleep(wait)
@@ -364,6 +420,14 @@ def fetch(url, tries=4):
                     urllib.request.Request(url, headers=HEADERS),
                     timeout=30).read().decode("utf-8", "ignore")
             except urllib.error.HTTPError as e:
+                if linkedin and e.code in (429, 403):
+                    # LinkedIn said stop. Write the cooldown both processes read
+                    # and raise with no retry: a retry here is the burst that
+                    # turns a rate limit into a ban.
+                    _linkedin_cooldown(e)
+                    print(f"  linkedin: HTTP {e.code}, shared cooldown written; remaining "
+                          f"LinkedIn leads in this run are skipped", file=sys.stderr)
+                    raise
                 # 404 means the ad is gone and no amount of waiting fixes it.
                 if e.code == 404 or attempt == tries - 1:
                     raise

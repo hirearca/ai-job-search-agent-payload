@@ -1540,6 +1540,27 @@ def main():
         for first, jid, v in rows:
             print(f"{first}  shown x{v.get('timesSurfaced', 1):<3} {(v.get('company') or '?')[:24]:<26}"
                   f"{(v.get('title') or '?')[:52]:<54}\n    {jid}\n    {v.get('url') or ''}")
+        # The same rows, written as a sweep report so job-capture can take them
+        # with --from-daily <stamp>-backlog and no parser of its own. On
+        # 2026-10-16 the morning search hit LinkedIn's 429 before capture ran,
+        # and the 100 leads already sitting in the ledger stayed uncaptured,
+        # because the only road into job-capture was a fresh sweep report. The
+        # file hand-built that day to recover them had exactly this shape.
+        # A lead with no stored URL cannot be fetched, so it is counted here
+        # instead of being handed over as work that can only fail.
+        stamp = a.stamp or "undated"
+        backlog = [{"source": v.get("source"), "id": jid, "title": v.get("title"),
+                    "company": v.get("company"), "location": v.get("location"),
+                    "url": v.get("url"), "sourceIds": v.get("sourceIds") or [jid],
+                    "firstSurfaced": first, "timesSurfaced": v.get("timesSurfaced", 1)}
+                   for first, jid, v in rows if v.get("url")]
+        backlog_path = OUTDIR / f"sweep-{stamp}-backlog.json"
+        backlog_path.write_text(json.dumps(
+            {"stamp": f"{stamp}-backlog", "days": 0, "backlog": True,
+             "undecided": len(rows), "noUrl": len(rows) - len(backlog),
+             "jobs": backlog, "verifyLocation": []}, indent=1))
+        print(f"\nbacklog written to {backlog_path} ({len(backlog)} capturable); capture it with:\n"
+              f"    python3 scripts/job-capture.py --from-daily {stamp}-backlog --no-wake")
         return
 
     if a.decide:

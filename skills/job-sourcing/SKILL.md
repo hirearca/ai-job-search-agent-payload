@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.8.3"
+version: "1.8.4"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 outputs:
   - "{kit}/ranked-list-*.json"  # Step 7
@@ -25,6 +25,15 @@ For each pattern, do two things. First, write it into the run's sweep report und
 Run `kit start job-sourcing` first if you have not already in this session.
 
 **Announce the scan first.** Before anything else, send the buyer one line: "On it, going through today's jobs now. I'll ping you when the brief is ready." One announcement per scan, never per subagent, never per retry. Then run everything below without further buyer chatter.
+
+**Backlog first, then search.** Before any new search, capture the leads already in the ledger with no decision. The search can end early on a LinkedIn 429 (that hard stop stays), and while capture ran only after the search, a 429 at the top of the pass meant the backlog never got read either (2026-10-16: 100 surfaced leads sat uncaptured until a file was built by hand). Two commands, in this order, before the sweep below:
+
+```
+python3 scripts/job-sweep.py --undecided --stamp 2026-09-30
+python3 scripts/job-capture.py --from-daily 2026-09-30-backlog --no-wake
+```
+
+The first lists the undecided leads and writes them to `sweeps/sweep-2026-09-30-backlog.json`, the same shape as a sweep report. The second captures them exactly as Step 2 captures a fresh sweep, skipping anything already on disk. An empty backlog makes the capture exit with "held no leads"; that is the correct result, not a failure, so run the two commands separately and move on to the search. Capture honors the shared LinkedIn cooldown: a 429 or 403 from LinkedIn during capture writes the same cooldown the sweep uses and parks the remaining LinkedIn leads on the unread list, and the search that follows sees that cooldown and stops on its own. Never score blind.
 
 One command runs the whole scan. It reads the buyer's `universe_titles`, requirements, country, and Adzuna key from `config.json`, searches LinkedIn's guest endpoint (no login, no key) and Adzuna inside the request budget, applies the title pre-filter and the location gate, and writes the report:
 
@@ -56,7 +65,7 @@ Fetch the complete posting text for every surviving lead. One file per requisiti
 python3 scripts/job-capture.py --from-daily 2026-09-30 --no-wake
 ```
 
-Score from the captures, never from the search card excerpt. A posting that cannot be fetched is not a drop: it lands on the unread list as work owing, because nothing has been decided about it.
+Score from the captures, never from the search card excerpt. A posting that cannot be fetched is not a drop: it lands on the unread list as work owing, because nothing has been decided about it. The same command took the backlog file in Step 1; the backlog capture and this one share the LinkedIn cooldown, so a 429 in either stops LinkedIn fetching for the rest of the pass while Adzuna continues at its own pace.
 
 **Adzuna detail failure fallback.** When the Adzuna detail endpoint fails (HTTP 4xx/5xx on `/details/<id>`, e.g. the recurring 405), try the kit's LinkedIn guest endpoints before parking the lead on the unread list: query `jobs-guest/jobs/api/seeMoreJobPostings/search` with the employer name and exact title as keywords, take the job IDs from the result cards, then confirm on the detail endpoint `jobs-guest/jobs/api/jobPosting/<id>` that the company matches and that description markers (business unit, contract length) identify the same posting before accepting it. Keyword search ranks by relevance, not company, so never accept the first hit without the company check, and never score from the search card excerpt. A confirmed LinkedIn posting becomes the capture; an unconfirmed or unresolvable lead lands on the unread list as work owing and is retried on the next pass. Tag the capture's provenance so the JD-text source (LinkedIn guest, not Adzuna) is visible. (Dogfood 2026-10-11/12: the Adzuna detail endpoint returned 405 for seven leads over two days; the fallback recovered Carrier/Viessmann, which scored 78 close_match. Pack behavior was previously "park on unread list" only.)
 
