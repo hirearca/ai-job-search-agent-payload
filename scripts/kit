@@ -9,6 +9,15 @@ Mechanism: the agent must load a skill before running its scripts.
 `kit finish <skill> --app <dir>` checks the skill's declared outputs exist, then
 prints the next skill and writes its receipt (the phase transition).
 Kit scripts refuse to run without a valid receipt (see lib/kit_guard.py).
+
+Receipts are per skill. `kit start X` writes `.kit/active-X.json` and also
+refreshes the legacy single file `.kit/active-skill.json` as "most recent
+skill" for readers that do not name a skill (`kit step`). A pass interleaves
+skills constantly (job-sourcing, morning-brief, resume-tailor), and with one
+slot every `kit start` silently evicted the previous skill's receipt: on
+2026-10-18 the morning-brief start overwrote the job-sourcing receipt and the
+ledger decides were BLOCKED mid-pass. Receipts for different skills now
+coexist; each carries its own SHA and 6h age check.
 """
 import argparse
 import glob
@@ -21,8 +30,10 @@ import sys
 import time
 
 RECEIPT_DIRNAME = ".kit"
-RECEIPT_NAME = "active-skill.json"
+RECEIPT_NAME = "active-skill.json"          # legacy single slot: the most recent skill
+RECEIPT_PER_SKILL = "active-{skill}.json"   # one receipt per skill, side by side
 RECEIPT_MAX_AGE = 6 * 3600
+SKILL_SLUG = r"[A-Za-z0-9][A-Za-z0-9_-]*"
 STEP_LABEL = r"\d+[a-z]?"
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -49,22 +60,37 @@ def sha_of(path):
     return h.hexdigest()
 
 
-def receipt_path(root):
+def receipt_path(root, skill=None):
+    """The per-skill receipt when a skill is named, else the legacy single slot."""
+    if skill and re.fullmatch(SKILL_SLUG, skill):
+        return os.path.join(root, RECEIPT_DIRNAME, RECEIPT_PER_SKILL.format(skill=skill))
     return os.path.join(root, RECEIPT_DIRNAME, RECEIPT_NAME)
 
 
-def read_receipt(root):
-    p = receipt_path(root)
-    if not os.path.isfile(p):
+def _load_json(path):
+    if not os.path.isfile(path):
         return None
     try:
-        return json.load(open(p))
+        return json.load(open(path))
     except Exception:
         return None
 
 
+def read_receipt(root, skill=None):
+    """A skill's own receipt, falling back to the legacy slot when it names
+    that skill (receipts written before per-skill files existed). With no
+    skill named, the legacy slot: whichever skill was started most recently."""
+    if skill:
+        r = _load_json(receipt_path(root, skill))
+        if r and r.get("skill") == skill:
+            return r
+        legacy = _load_json(receipt_path(root))
+        return legacy if legacy and legacy.get("skill") == skill else None
+    return _load_json(receipt_path(root))
+
+
 def valid_receipt(root, skill=None):
-    r = read_receipt(root)
+    r = read_receipt(root, skill)
     if not r:
         return None
     if skill and r.get("skill") != skill:
@@ -79,17 +105,32 @@ def valid_receipt(root, skill=None):
     return r
 
 
-def write_receipt(root, skill, current_step=None):
+def save_receipt(root, r):
+    """Write a receipt to its skill's own file and to the legacy slot.
+
+    Both, always: the per-skill file is what the guard checks for that skill,
+    and the legacy slot stays the "most recent skill" for readers that do not
+    name one. Writing the legacy slot never touches another skill's file, so
+    starting morning-brief leaves a live job-sourcing receipt untouched.
+    """
     os.makedirs(os.path.join(root, RECEIPT_DIRNAME), exist_ok=True)
-    r = {
+    targets = [receipt_path(root)]
+    own = receipt_path(root, r.get("skill"))
+    if own != targets[0]:
+        targets.append(own)
+    for path in targets:
+        with open(path, "w") as f:
+            json.dump(r, f, indent=1)
+    return r
+
+
+def write_receipt(root, skill, current_step=None):
+    return save_receipt(root, {
         "skill": skill,
         "skill_sha": sha_of(skill_path(root, skill)),
         "started_at": int(time.time()),
         "current_step": current_step,
-    }
-    with open(receipt_path(root), "w") as f:
-        json.dump(r, f, indent=1)
-    return r
+    })
 
 
 def cmd_start(args):
@@ -124,8 +165,7 @@ def cmd_step(args):
         return 1
     r["current_step"] = n
     r["steps_done"] = sorted(set(r.get("steps_done", []) + [n]), key=step_sort_key)
-    with open(receipt_path(root), "w") as f:
-        json.dump(r, f, indent=1)
+    save_receipt(root, r)
     print(f"[kit] step {n} logged for skill '{r['skill']}'", file=sys.stderr)
     return 0
 

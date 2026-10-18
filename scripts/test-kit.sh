@@ -3857,6 +3857,305 @@ assert t2 + 900 - 1 <= state()["cooldowns"]["adzuna"] <= time.time() + 900 + 1, 
 assert "adzuna" not in state()["strikes"], state()
 PYEOF
 
+# 85. Attempt-aware backlog order (loop 4, 2026-10-18). Oldest-first made one
+# lead the probe forever: li-4476601108 sat at index 0 and drew the LinkedIn
+# 429 on four consecutive passes, re-arming the cooldown and parking 40+
+# leads each time. job-capture journals every lead a real request went out
+# for (sweeps/capture-attempts.json); --undecided puts never-tried leads
+# first, then tried leads by last attempt. A lead parked on the cooldown is
+# not an attempt: no request was made for it.
+BK6="$T/backlog-kit-order"
+mkdir -p "$BK6/sweeps" "$BK6/postings"
+cat > "$BK6/config.json" <<'EOF'
+{"country": "ca", "universe_titles": ["Finance Manager"], "requirements": {"cities": ["Toronto"]}}
+EOF
+cat > "$BK6/sweeps/lead-ledger.json" <<'EOF'
+{"li-6001": {"state": "surfaced", "why": "shown", "at": "2026-10-14", "firstSurfaced": "2026-10-14", "timesSurfaced": 1,
+             "company": "Northwind", "title": "Finance Manager", "location": "Toronto, Ontario, Canada",
+             "url": "https://ca.linkedin.com/jobs/view/finance-manager-at-northwind-4451176001", "source": "linkedin", "sourceIds": ["li-6001"]},
+ "li-6002": {"state": "surfaced", "why": "shown", "at": "2026-10-15", "firstSurfaced": "2026-10-15", "timesSurfaced": 1,
+             "company": "Contoso", "title": "FP&A Manager", "location": "Toronto, Ontario, Canada",
+             "url": "https://ca.linkedin.com/jobs/view/fpa-manager-at-contoso-4451176002", "source": "linkedin", "sourceIds": ["li-6002"]},
+ "li-6003": {"state": "surfaced", "why": "shown", "at": "2026-10-16", "firstSurfaced": "2026-10-16", "timesSurfaced": 1,
+             "company": "Fabrikam", "title": "Finance Lead", "location": "Toronto, Ontario, Canada",
+             "url": "https://ca.linkedin.com/jobs/view/finance-lead-at-fabrikam-4451176003", "source": "linkedin", "sourceIds": ["li-6003"]}}
+EOF
+JOB_SEARCH_KIT="$BK6" KIT_STATE_DIR="$BK6" python3 - "$KIT/scripts/job-capture.py" "$KIT/scripts/job-sweep.py" "$BK6" <<'PYEOF' 2>/dev/null \
+  && ok "backlog: a 429'd lead orders behind every unattempted lead; cooldown-parked leads are not attempts" \
+  || bad "backlog attempt-aware order"
+import io, json, pathlib, sys, urllib.error, urllib.request
+cap_script, sweep_script, bk = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
+journal = bk / "request-budget.json"
+src = open(cap_script).read().split('if __name__ == "__main__"')[0]
+cap = {'__name__': 'capture_under_test', '__file__': cap_script}
+exec(compile(src, cap_script, 'exec'), cap)
+
+def undecided(stamp):
+    sys.argv = ["job-sweep.py", "--undecided", "--stamp", stamp]
+    sys.stdout = io.StringIO()
+    try:
+        g = {'__name__': 'sweep_under_test', '__file__': sweep_script}
+        exec(compile(open(sweep_script).read().split('if __name__')[0], sweep_script, 'exec'), g)
+        g["main"]()
+    finally:
+        sys.stdout = sys.__stdout__
+    return json.load(open(bk / "sweeps" / f"sweep-{stamp}-backlog.json"))
+
+def capture(stamp):
+    sys.argv = ["job-capture.py", "--from-daily", f"{stamp}-backlog", "--no-wake"]
+    sys.stdout = io.StringIO()
+    try:
+        rc = cap["main"]()
+    finally:
+        sys.stdout = sys.__stdout__
+    assert rc == 0, rc
+    return json.load(open(bk / "postings" / f"capture-{stamp}-backlog.json"))
+
+def open_gate():
+    s = json.load(open(journal)); s["cooldowns"]["linkedin"] = 0; journal.write_text(json.dumps(s))
+
+calls = []
+def deny(req, timeout=None):
+    calls.append(req.full_url)
+    raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, None)
+urllib.request.urlopen = deny
+
+# pass 1: nothing tried yet, oldest first; the first fetch draws the 429
+d = undecided("p1")
+assert [j["id"] for j in d["jobs"]] == ["li-6001", "li-6002", "li-6003"], d["jobs"]
+assert not any("attempts" in j for j in d["jobs"]), d["jobs"]
+idx = capture("p1")
+assert len(calls) == 1 and "4451176001" in calls[0], calls
+errors = {u["id"]: u["error"] for u in idx["unread"]}
+assert "429" in errors["li-6001"], errors
+assert errors["li-6002"].startswith("BudgetStateError: linkedin cooldown active"), errors
+assert errors["li-6003"].startswith("BudgetStateError: linkedin cooldown active"), errors
+att = json.load(open(bk / "sweeps" / "capture-attempts.json"))["leads"]
+assert set(att) == {"li-6001"} and att["li-6001"]["attempts"] == 1, att
+assert "429" in att["li-6001"]["lastOutcome"] and att["li-6001"]["lastAttempt"].endswith("Z"), att
+
+# pass 2: the struck lead rotates to the back; the probe is a different lead
+open_gate()
+d = undecided("p2")
+assert [j["id"] for j in d["jobs"]] == ["li-6002", "li-6003", "li-6001"], [j["id"] for j in d["jobs"]]
+assert d["jobs"][-1]["attempts"] == 1 and d["jobs"][-1]["lastAttempt"] == att["li-6001"]["lastAttempt"], d["jobs"][-1]
+assert "unattempted first" in d["order"], d
+calls.clear()
+capture("p2")
+assert len(calls) == 1 and "4451176002" in calls[0], calls
+
+# pass 3: both tried leads sit behind the untried one, earliest attempt first
+open_gate()
+d = undecided("p3")
+assert [j["id"] for j in d["jobs"]] == ["li-6003", "li-6001", "li-6002"], [j["id"] for j in d["jobs"]]
+PYEOF
+
+# 86. Pre-capture metadata gate (loop 4). A backlog lead the pack's existing
+# title/employer/location gate (job-sweep keep()) drops on its sweep
+# metadata is decided in the ledger with that reason and never fetched; the
+# scarce first LinkedIn fetch after a cooldown is not spent on a lead the
+# current gate would drop on sight. Ambiguity is never decided: a blank
+# title and a location that names nowhere are fetched.
+BK7="$T/backlog-kit-gate"
+mkdir -p "$BK7/sweeps" "$BK7/postings"
+cat > "$BK7/config.json" <<'EOF'
+{"country": "ca", "universe_titles": ["FP&A Manager"], "requirements": {"cities": ["Toronto"]},
+ "banned_employers": ["Acme Corp"],
+ "title_policy": {"in_patterns": ["fp\\s*&\\s*a"], "out_patterns": ["branch\\s+manager"], "levels": ["manager", "lead"]}}
+EOF
+cat > "$BK7/sweeps/lead-ledger.json" <<'EOF'
+{"li-7001": {"state": "surfaced", "why": "shown", "at": "2026-10-13", "firstSurfaced": "2026-10-13", "timesSurfaced": 2,
+             "company": "Nutrien", "title": "Branch Manager", "location": "Melfort, Saskatchewan, Canada",
+             "url": "https://ca.linkedin.com/jobs/view/branch-manager-at-nutrien-4451177001", "source": "linkedin", "sourceIds": ["li-7001"]},
+ "li-7002": {"state": "surfaced", "why": "shown", "at": "2026-10-15", "firstSurfaced": "2026-10-15", "timesSurfaced": 1,
+             "company": "Contoso", "title": "Regional Lead", "location": "Springfield",
+             "url": "https://ca.linkedin.com/jobs/view/regional-lead-at-contoso-4451177002", "source": "linkedin", "sourceIds": ["li-7002"]},
+ "li-7003": {"state": "surfaced", "why": "shown", "at": "2026-10-15", "firstSurfaced": "2026-10-15", "timesSurfaced": 1,
+             "company": "Blank Co", "title": "", "location": "",
+             "url": "https://ca.linkedin.com/jobs/view/4451177003", "source": "linkedin", "sourceIds": ["li-7003"]},
+ "li-7004": {"state": "surfaced", "why": "shown", "at": "2026-10-15", "firstSurfaced": "2026-10-15", "timesSurfaced": 1,
+             "company": "Acme Corp", "title": "FP&A Manager", "location": "Toronto, Ontario, Canada",
+             "url": "https://ca.linkedin.com/jobs/view/fpa-manager-at-acme-4451177004", "source": "linkedin", "sourceIds": ["li-7004"]},
+ "li-7005": {"state": "surfaced", "why": "shown", "at": "2026-10-15", "firstSurfaced": "2026-10-15", "timesSurfaced": 1,
+             "company": "Stateside", "title": "FP&A Manager", "location": "New York, United States",
+             "url": "https://ca.linkedin.com/jobs/view/fpa-manager-at-stateside-4451177005", "source": "linkedin", "sourceIds": ["li-7005"]}}
+EOF
+JOB_SEARCH_KIT="$BK7" KIT_STATE_DIR="$BK7" python3 "$KIT/scripts/job-sweep.py" --undecided --stamp gate > "$T/gate.out" 2>/dev/null
+JOB_SEARCH_KIT="$BK7" KIT_STATE_DIR="$BK7" python3 - "$KIT/scripts/job-capture.py" "$BK7" "$T/gate.out" <<'PYEOF' 2>/dev/null \
+  && ok "backlog: metadata-gate leads are decided in the ledger without a fetch; ambiguous leads are still fetched" \
+  || bad "backlog pre-capture metadata gate"
+import io, json, pathlib, sys, urllib.request
+script, bk, out = sys.argv[1], pathlib.Path(sys.argv[2]), open(sys.argv[3]).read()
+ledger = json.load(open(bk / "sweeps" / "lead-ledger.json"))
+assert ledger["li-7001"]["state"] == "declined" and ledger["li-7001"]["why"] == "title: excluded profession (pre-capture metadata gate)", ledger["li-7001"]
+assert ledger["li-7004"]["state"] == "declined" and ledger["li-7004"]["why"].startswith("banned employer"), ledger["li-7004"]
+assert ledger["li-7005"]["state"] == "declined" and "outside Canada" in ledger["li-7005"]["why"], ledger["li-7005"]
+assert ledger["li-7001"]["firstSurfaced"] == "2026-10-13" and ledger["li-7001"]["timesSurfaced"] == 2, "history kept"
+assert ledger["li-7002"]["state"] == "surfaced" and ledger["li-7003"]["state"] == "surfaced", "ambiguous leads never auto-decided"
+assert "pre-capture gate" in out and "li-7001" in out and "excluded profession" in out, out
+d = json.load(open(bk / "sweeps" / "sweep-gate-backlog.json"))
+assert [j["id"] for j in d["jobs"]] == ["li-7002", "li-7003"], d["jobs"]
+assert d["gated"] == 3 and d["undecided"] == 2, d
+assert {g["id"] for g in d["gatedLeads"]} == {"li-7001", "li-7004", "li-7005"}, d["gatedLeads"]
+src = open(script).read().split('if __name__ == "__main__"')[0]
+g = {'__name__': 'capture_under_test', '__file__': script}
+exec(compile(src, script, 'exec'), g)
+body = " ".join(["Own the monthly forecast for a growing division in Toronto, Ontario."] * 8)
+calls = []
+class R:
+    def read(s): return f'<div class="show-more-less-html__markup">{body}</div>'.encode()
+def fake(req, timeout=None):
+    calls.append(req.full_url); return R()
+urllib.request.urlopen = fake
+sys.argv = ["job-capture.py", "--from-daily", "gate-backlog", "--no-wake"]
+sys.stdout = io.StringIO()
+rc = g["main"](); sys.stdout = sys.__stdout__
+assert rc == 0, rc
+assert len(calls) == 2 and any("4451177002" in c for c in calls) and any("4451177003" in c for c in calls), calls
+assert not any("4451177001" in c or "4451177004" in c or "4451177005" in c for c in calls), calls
+PYEOF
+
+# 87. Adzuna details fallback (loop 4). The bare /details/<id> page answered
+# HTTP 405 on every fetch for four days and parked five leads as unread for
+# that reason alone, while the lead's own URL, as the API handed it over,
+# served the ad. On 405 (or a page with no ad body) the capture tries the
+# lead's URL once, reads it through the Adzuna body or the generic
+# extraction over the 400 character bar, and records the origin as the
+# fallback on the posting file and in the index. The search excerpt is
+# never the JD, however long it is. 405 is not retried: waiting does not
+# change a refused method.
+BK8="$T/backlog-kit-adzuna-405"
+mkdir -p "$BK8/sweeps" "$BK8/postings"
+cp "$BK/config.json" "$BK8/config.json"
+python3 - "$BK8/sweeps/sweep-2026-10-18-backlog.json" <<'PYEOF'
+import json, sys
+excerpt = " ".join(["This search card excerpt is long enough to clear any length bar on its own."] * 8)
+json.dump({"stamp": "2026-10-18-backlog", "days": 0, "backlog": True, "jobs": [
+ {"source": "adzuna", "id": "adzuna-5929042379", "title": "Manager, Financial Planning & Analysis", "company": "Travel Alberta",
+  "location": "Calgary, Calgary region, Canada", "url": "https://www.adzuna.ca/details/5929042379?utm_medium=api&utm_source=88d59296",
+  "source_url": "https://www.adzuna.ca/details/5929042379", "description_excerpt": excerpt, "sourceIds": ["adzuna-5929042379"]},
+ {"source": "adzuna", "id": "adzuna-5930289793", "title": "Senior Manager Enterprise Performance FP&A", "company": "Circle K Stores",
+  "location": "Canada", "url": "https://www.adzuna.ca/details/5930289793?utm_medium=api&utm_source=88d59296",
+  "source_url": "https://www.adzuna.ca/details/5930289793", "description_excerpt": excerpt, "sourceIds": ["adzuna-5930289793"]}],
+ "verifyLocation": []}, open(sys.argv[1], "w"), indent=1)
+PYEOF
+JOB_SEARCH_KIT="$BK8" KIT_STATE_DIR="$BK8" python3 - "$KIT/scripts/job-capture.py" "$BK8" <<'PYEOF' 2>/dev/null \
+  && ok "capture: Adzuna details 405 falls back to the lead's own URL, records the origin, never uses the excerpt" \
+  || bad "capture Adzuna details fallback"
+import io, json, pathlib, sys, urllib.error, urllib.request
+script, bk = sys.argv[1], pathlib.Path(sys.argv[2])
+src = open(script).read().split('if __name__ == "__main__"')[0]
+g = {'__name__': 'capture_under_test', '__file__': script}
+exec(compile(src, script, 'exec'), g)
+g["PACE"].clear()  # the 20 second Adzuna metronome is not under test
+body = " ".join(["Own the monthly forecast for a growing division in Calgary, Alberta."] * 8)
+calls = []
+class R:
+    def __init__(s, b): s.b = b
+    def read(s): return s.b
+def fake(req, timeout=None):
+    u = req.full_url; calls.append(u)
+    if u in ("https://www.adzuna.ca/details/5929042379", "https://www.adzuna.ca/details/5930289793"):
+        raise urllib.error.HTTPError(u, 405, "Not Allowed", {}, None)
+    if u.startswith("https://www.adzuna.ca/details/5929042379?utm"):
+        return R(f'<html><section class="adp-body">{body}</section></html>'.encode())
+    return R(b"<html><body>nothing to read here</body></html>")
+urllib.request.urlopen = fake
+sys.argv = ["job-capture.py", "--from-daily", "2026-10-18-backlog", "--no-wake"]
+sys.stdout = io.StringIO()
+rc = g["main"](); sys.stdout = sys.__stdout__
+assert rc == 0, rc
+# bare details first, then the lead's own URL, one fallback each, no 405 retries
+assert calls == ["https://www.adzuna.ca/details/5929042379",
+                 "https://www.adzuna.ca/details/5929042379?utm_medium=api&utm_source=88d59296",
+                 "https://www.adzuna.ca/details/5930289793",
+                 "https://www.adzuna.ca/details/5930289793?utm_medium=api&utm_source=88d59296"], calls
+idx = json.load(open(bk / "postings" / "capture-2026-10-18-backlog.json"))
+assert idx["status"] == "complete" and len(idx["saved"]) == 1 and len(idx["unread"]) == 1, idx
+saved = idx["saved"][0]
+assert saved["id"] == "adzuna-5929042379" and saved["jd_origin"] == "fetched:adzuna-redirect", saved
+text = pathlib.Path(saved["file"]).read_text()
+assert "jd_origin: fetched:adzuna-redirect" in text and body in text, text[:600]
+assert "search card excerpt" not in text, "excerpt leaked into the posting"
+unread = idx["unread"][0]
+assert unread["id"] == "adzuna-5930289793", unread
+assert "adzuna details HTTP 405" in unread["error"] and "redirect fallback page had no readable body" in unread["error"], unread["error"]
+assert not list(bk.glob("postings/circle-k*")), "an unreadable fallback must not write a file"
+att = json.load(open(bk / "sweeps" / "capture-attempts.json"))["leads"]
+assert att["adzuna-5929042379"]["lastOutcome"] == "ok: fetched:adzuna-redirect", att
+assert att["adzuna-5930289793"]["attempts"] == 1, att
+PYEOF
+
+# 88. The backlog file carries what the fresh capture knew (loop 4). The
+# ledger keeps only company/title/location/url, so a backlog lead used to
+# arrive without the jdHtml, description_excerpt, source_url and role its
+# sweep lead carried. --undecided recovers them from the sweep reports on
+# disk: the report the ledger row names first, then every report newest
+# first. A carried jdHtml is written without a request, exactly as the fresh
+# capture would; the excerpt travels as evidence only.
+BK9="$T/backlog-kit-carry"
+mkdir -p "$BK9/sweeps" "$BK9/postings"
+cp "$BK/config.json" "$BK9/config.json"
+python3 - "$BK9/sweeps" <<'PYEOF'
+import json, pathlib, sys
+sweeps = pathlib.Path(sys.argv[1])
+jd = "<p>" + " ".join(["Lead the annual budget and the monthly forecast for the Toronto division."] * 8) + "</p>"
+json.dump({"li-9002": {"state": "surfaced", "why": "shown", "at": "2026-10-12", "firstSurfaced": "2026-10-10", "timesSurfaced": 2,
+                       "company": "Northwind", "title": "Finance Manager", "location": "Toronto, Ontario, Canada",
+                       "url": "https://ca.linkedin.com/jobs/view/finance-manager-at-northwind-4451179002", "source": "linkedin", "sourceIds": ["li-9002"]},
+           "adzuna-9001": {"state": "surfaced", "why": "shown", "at": "2026-10-16", "firstSurfaced": "2026-10-16", "timesSurfaced": 1,
+                       "company": "Travel Alberta", "title": "Finance Manager", "location": "Calgary, Canada",
+                       "url": "https://www.adzuna.ca/details/5929049001?utm_medium=api", "source": "adzuna", "sourceIds": ["adzuna-9001"]}},
+          open(sweeps / "lead-ledger.json", "w"))
+# the report the adzuna row names (at = 2026-10-16) holds its excerpt, source_url and role
+json.dump({"stamp": "2026-10-16", "jobs": [
+    {"source": "adzuna", "id": "adzuna-9001", "title": "Finance Manager", "company": "Travel Alberta", "location": "Calgary, Canada",
+     "url": "https://www.adzuna.ca/details/5929049001?utm_medium=api", "source_url": "https://www.adzuna.ca/details/5929049001",
+     "description_excerpt": "A short search card excerpt.", "role": {"schema_version": 1, "role_id": "adzuna-9001"}, "posted": "2026-10-15"}],
+    "verifyLocation": []}, open(sweeps / "sweep-2026-10-16.json", "w"))
+# the linkedin row names a report that is gone (2026-10-12); an older report still holds its jdHtml
+json.dump({"stamp": "2026-10-10", "jobs": [], "verifyLocation": [
+    {"source": "linkedin", "id": "li-9002", "title": "Finance Manager", "company": "Northwind", "location": "Toronto, Ontario, Canada",
+     "url": "https://ca.linkedin.com/jobs/view/finance-manager-at-northwind-4451179002", "jdHtml": jd,
+     "role": {"schema_version": 1, "role_id": "li-9002"}}]}, open(sweeps / "sweep-2026-10-10.json", "w"))
+PYEOF
+JOB_SEARCH_KIT="$BK9" KIT_STATE_DIR="$BK9" python3 "$KIT/scripts/job-sweep.py" --undecided --stamp carry >/dev/null 2>&1
+JOB_SEARCH_KIT="$BK9" KIT_STATE_DIR="$BK9" python3 - "$KIT/scripts/job-capture.py" "$BK9" <<'PYEOF' 2>/dev/null \
+  && ok "backlog: --undecided carries jdHtml, description_excerpt, source_url and role forward from the sweep reports on disk" \
+  || bad "backlog carried fields"
+import io, json, pathlib, sys, urllib.error, urllib.request
+script, bk = sys.argv[1], pathlib.Path(sys.argv[2])
+d = json.load(open(bk / "sweeps" / "sweep-carry-backlog.json"))
+rows = {j["id"]: j for j in d["jobs"]}
+assert set(rows) == {"li-9002", "adzuna-9001"}, rows
+a = rows["adzuna-9001"]
+assert a["source_url"] == "https://www.adzuna.ca/details/5929049001" and a["description_excerpt"] == "A short search card excerpt.", a
+assert a["role"]["role_id"] == "adzuna-9001" and a["posted"] == "2026-10-15" and not a.get("jdHtml"), a
+li = rows["li-9002"]
+assert li["jdHtml"].startswith("<p>Lead the annual budget") and li["role"]["role_id"] == "li-9002", li
+assert d["carriedFields"] == 2, d
+# the carried jdHtml is written with no request; the excerpt is never a JD
+src = open(script).read().split('if __name__ == "__main__"')[0]
+g = {'__name__': 'capture_under_test', '__file__': script}
+exec(compile(src, script, 'exec'), g)
+g["PACE"].clear()
+calls = []
+def refuse(req, timeout=None):
+    calls.append(req.full_url)
+    raise urllib.error.HTTPError(req.full_url, 405, "Not Allowed", {}, None)
+urllib.request.urlopen = refuse
+sys.argv = ["job-capture.py", "--from-daily", "carry-backlog", "--no-wake"]
+sys.stdout = io.StringIO()
+rc = g["main"](); sys.stdout = sys.__stdout__
+assert rc == 0, rc
+assert not any("linkedin" in c for c in calls), calls
+idx = json.load(open(bk / "postings" / "capture-carry-backlog.json"))
+saved = {s["id"]: s for s in idx["saved"]}
+assert set(saved) == {"li-9002"} and saved["li-9002"]["jd_origin"] == "sweep-api", idx["saved"]
+assert [u["id"] for u in idx["unread"]] == ["adzuna-9001"], idx["unread"]
+assert not list(bk.glob("postings/travel-alberta*")), "the excerpt must never become a posting"
+PYEOF
+
 # 2026-10-06: skill-receipt mechanism. The dogfood agent ran resume tailoring
 # without loading resume-tailor and asked the buyer where the render script
 # is, instead of reading step 8. `kit start` writes a receipt; kit scripts
@@ -4008,6 +4307,67 @@ HF2=$(cd "$MK" && python3 "$KIT/scripts/kit" handoff --skill resume-tailor \
   && [ "$(tail -n 1 "$KIT/skills/resume-tailor/SKILL.md")" = 'Run `kit finish resume-tailor --app applications/<id>/`.' ] \
   && ok "resume-tailor ends with the kit finish line" \
   || bad "resume-tailor ending"
+
+# 2026-10-18 (loop 4): receipts are per skill. One slot meant every `kit
+# start` evicted the previous skill's receipt: the morning-brief start
+# overwrote the job-sourcing receipt mid-pass and the ledger decides were
+# BLOCKED until job-sourcing was started again. Now `kit start X` writes
+# .kit/active-X.json and refreshes the legacy slot as "most recent"; the
+# guard checks the skill's own file; two skills' receipts coexist and each
+# keeps its own SHA check.
+(cd "$MK" && python3 "$KIT/scripts/kit" start job-sourcing >/dev/null 2>&1 \
+  && python3 "$KIT/scripts/kit" start resume-tailor >/dev/null 2>&1) \
+  && python3 - "$MK" <<'PYEOF' 2>/dev/null \
+  && ok "kit start: receipts for two skills coexist; the legacy slot names the most recent" \
+  || bad "per-skill receipts coexist"
+import hashlib, json, os, sys
+mk = sys.argv[1]
+def receipt(name): return json.load(open(os.path.join(mk, ".kit", name)))
+def sha(skill): return hashlib.sha256(open(os.path.join(mk, "skills", skill, "SKILL.md"), "rb").read()).hexdigest()
+js, rt, legacy = receipt("active-job-sourcing.json"), receipt("active-resume-tailor.json"), receipt("active-skill.json")
+assert js["skill"] == "job-sourcing" and js["skill_sha"] == sha("job-sourcing"), js
+assert rt["skill"] == "resume-tailor" and rt["skill_sha"] == sha("resume-tailor"), rt
+assert legacy["skill"] == "resume-tailor", legacy
+PYEOF
+# a guarded job-sourcing script still passes after `kit start resume-tailor`
+mkdir -p "$MK/sweeps"
+(cd "$MK" && JOB_SEARCH_KIT="$MK" KIT_STATE_DIR="$MK" python3 "$KIT/scripts/job-sweep.py" --undecided --stamp mech > "$T/mech-sweep.out" 2>&1) \
+  && ! grep -q "BLOCKED" "$T/mech-sweep.out" && grep -q "no decision recorded" "$T/mech-sweep.out" \
+  && ok "guard: job-sourcing script runs after kit start resume-tailor (no eviction)" \
+  || bad "guard per-skill no eviction (job-sourcing after resume-tailor)"
+# and the reverse: resume-tailor's guard passes after `kit start job-sourcing`
+(cd "$MK" && python3 "$KIT/scripts/kit" start job-sourcing >/dev/null 2>&1 \
+  && PYTHONPATH="$KIT/scripts/lib:$PYTHONPATH" python3 "$KIT/scripts/lib/render_resume.py" /dev/null /dev/null > "$T/mech-render.out" 2>&1; true) \
+  && ! grep -q "BLOCKED" "$T/mech-render.out" \
+  && ok "guard: resume-tailor script runs after kit start job-sourcing (no eviction)" \
+  || bad "guard per-skill no eviction (resume-tailor after job-sourcing)"
+# kit step logs against the most recent skill and lands in its own file
+(cd "$MK" && python3 "$KIT/scripts/kit" step 1 done 2>/dev/null) \
+  && python3 -c "
+import json
+r = json.load(open('$MK/.kit/active-job-sourcing.json'))
+assert r['skill'] == 'job-sourcing' and r['steps_done'] == [1], r
+assert json.load(open('$MK/.kit/active-skill.json'))['steps_done'] == [1]
+assert 'steps_done' not in json.load(open('$MK/.kit/active-resume-tailor.json'))" \
+  && ok "kit step writes the per-skill receipt and the legacy slot together" \
+  || bad "kit step per-skill receipt"
+# a stale per-skill SHA still blocks that skill, and only that skill
+(cd "$MK" && echo "# edit" >> skills/job-sourcing/SKILL.md \
+  && JOB_SEARCH_KIT="$MK" KIT_STATE_DIR="$MK" python3 "$KIT/scripts/job-sweep.py" --undecided --stamp mech2 2>&1) \
+  | grep -q "BLOCKED: run 'kit start job-sourcing'" \
+  && (cd "$MK" && PYTHONPATH="$KIT/scripts/lib:$PYTHONPATH" python3 "$KIT/scripts/lib/render_resume.py" /dev/null /dev/null 2>&1; true) \
+  | grep -qv "BLOCKED" \
+  && ok "guard: a stale per-skill receipt blocks that skill only" \
+  || bad "guard stale per-skill sha"
+cp "$KIT/skills/job-sourcing/SKILL.md" "$MK/skills/job-sourcing/SKILL.md"
+# a legacy single-slot receipt (written before per-skill files) still satisfies the guard
+(cd "$MK" && rm -rf .kit && python3 "$KIT/scripts/kit" start job-sourcing >/dev/null 2>&1 \
+  && rm .kit/active-job-sourcing.json \
+  && JOB_SEARCH_KIT="$MK" KIT_STATE_DIR="$MK" python3 "$KIT/scripts/job-sweep.py" --undecided --stamp mech3 > "$T/mech3.out" 2>&1) \
+  && ! grep -q "BLOCKED" "$T/mech3.out" \
+  && ok "guard: a legacy single-slot receipt naming the skill still passes" \
+  || bad "guard legacy receipt fallback"
+(cd "$MK" && python3 "$KIT/scripts/kit" start resume-tailor >/dev/null 2>&1)
 
 # stale sha (skill edited after receipt) blocks
 (cd "$MK" && echo "# edit" >> skills/resume-tailor/SKILL.md \

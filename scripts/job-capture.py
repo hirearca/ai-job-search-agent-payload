@@ -49,6 +49,7 @@ import argparse
 import atexit
 import os
 import concurrent.futures
+import fcntl
 import hashlib
 import itertools
 import html
@@ -64,13 +65,15 @@ import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 KIT = pathlib.Path(os.environ.get("JOB_SEARCH_KIT",
                                      pathlib.Path(__file__).resolve().parents[1])).resolve()
 SWEEPS = KIT / "sweeps"
 POSTINGS = KIT / "postings"
+# Per-lead attempt journal, read by job-sweep --undecided to order the backlog.
+ATTEMPTS = SWEEPS / "capture-attempts.json"
 # The lib dir travels with this script, not with the KIT override, same as the
 # sweep: JOB_SEARCH_KIT redirects data while code always resolves here.
 _LIB = pathlib.Path(__file__).resolve().parent / "lib"
@@ -178,6 +181,67 @@ def _linkedin_success():
         _linkedin_budget().clear_strikes("linkedin")
     except Exception as exc:
         print(f"  linkedin: failed to clear strikes ({type(exc).__name__})", file=sys.stderr)
+
+
+# ------------------------------------------------------- attempt journal
+# One line per lead a real request went out for: how many times, when last,
+# and how it ended. job-sweep --undecided orders the backlog from it, so a
+# lead that drew a 429 rotates behind every lead that has never been tried
+# instead of being the first fetch of every pass (2026-10-17: one lead at
+# index 0 drew the 429 on four consecutive passes and parked 40+ others each
+# time). A lead parked on the shared cooldown is NOT recorded: no request was
+# made for it, and counting it would push the whole parked queue behind the
+# one lead that actually failed. Written per outcome, under a file lock, so a
+# run killed by a service restart keeps the attempts it did make.
+_attempted = threading.local()
+_attempts_lock = threading.Lock()
+
+
+def _mark_request():
+    """A request is going out for the lead the current thread is handling."""
+    _attempted.hit = True
+
+
+def _reset_request_mark():
+    _attempted.hit = False
+
+
+def _request_went_out():
+    return bool(getattr(_attempted, "hit", False))
+
+
+def load_attempts():
+    try:
+        data = json.loads(ATTEMPTS.read_text())
+    except (OSError, ValueError):
+        return {}
+    leads = data.get("leads") if isinstance(data, dict) else None
+    return {k: v for k, v in leads.items() if isinstance(v, dict)} if isinstance(leads, dict) else {}
+
+
+def record_attempt(job, outcome):
+    """Journal one real attempt on this lead, by every id the lead carries."""
+    ids = [t for t in identity_tokens(job) if "://" not in t]
+    if not ids:
+        return
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with _attempts_lock:
+        SWEEPS.mkdir(parents=True, exist_ok=True)
+        lock_path = ATTEMPTS.with_name(ATTEMPTS.name + ".lock")
+        with open(lock_path, "a+") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            leads = load_attempts()
+            for jid in ids:
+                prior = leads.get(jid) or {}
+                try:
+                    count = int(prior.get("attempts") or 0)
+                except (TypeError, ValueError):
+                    count = 0
+                leads[jid] = {"attempts": count + 1, "lastAttempt": stamp,
+                              "lastOutcome": str(outcome)[:200]}
+            tmp = ATTEMPTS.with_name(f"{ATTEMPTS.name}.{os.getpid()}.{time.time_ns()}.tmp")
+            tmp.write_text(json.dumps({"version": 1, "leads": leads}, indent=1, sort_keys=True))
+            os.replace(tmp, ATTEMPTS)
 
 # ------------------------------------------------------- standing kills
 # Two standing decisions, and only two. Everything else is left for the read,
@@ -564,6 +628,7 @@ def fetch(url, tries=4):
             if wait > 0:
                 time.sleep(wait)
             _last_hit[host] = time.monotonic()
+            _mark_request()
             try:
                 page = urllib.request.urlopen(
                     urllib.request.Request(url, headers=HEADERS),
@@ -578,7 +643,11 @@ def fetch(url, tries=4):
                           f"LinkedIn leads in this run are skipped", file=sys.stderr)
                     raise
                 # 404 means the ad is gone and no amount of waiting fixes it.
-                if e.code == 404 or attempt == tries - 1:
+                # 405 is the method being refused, which waiting does not
+                # change either: Adzuna's bare /details/ page answered 405 on
+                # every fetch for four days and each one burned 140 seconds
+                # of backoff before the lead was parked.
+                if e.code in (404, 405) or attempt == tries - 1:
                     raise
                 time.sleep(20 * (2 ** attempt))
             except Exception:
@@ -593,8 +662,38 @@ def fetch(url, tries=4):
                 return page
 
 
+def _adzuna_body(raw):
+    """The ad body of an Adzuna details page as text, or None when the page has none."""
+    body = re.search(r'<section[^>]*class="[^"]*adp-body[^"]*"[^>]*>(.*?)</section>',
+                     raw, re.S)
+    return strip_html(body.group(1)) if body else None
+
+
+def _generic_body(raw):
+    """The readable body of an unknown page over the length bar, or None."""
+    for pat in (r'<div[^>]*class="[^"]*(?:job|posting)[-_]?(?:description|content)'
+                r'[^"]*"[^>]*>(.*?)</div>\s*</div>',
+                r'<section[^>]*class="[^"]*(?:job|posting)[^"]*"[^>]*>(.*?)</section>',
+                r'<main\b[^>]*>(.*?)</main>'):
+        m = re.search(pat, raw, re.S | re.I)
+        if m and len(strip_html(m.group(1))) > 400:
+            return strip_html(m.group(1))
+    txt = strip_html(re.sub(r"<(script|style)\b.*?</\1>", " ", raw, flags=re.S | re.I))
+    return txt if len(txt) >= 400 else None
+
+
 def jd_text(url, carried=""):
-    """The whole posting body as plain text, by source.
+    """The whole posting body as plain text. See capture_text for the rules."""
+    return capture_text(url, carried)[0]
+
+
+def capture_text(url, carried="", fallback_url=None):
+    """The whole posting body as plain text, by source, with where it came from.
+
+    Returns (text, origin). origin is "sweep-api" when the sweep carried the
+    description, "fetched" for the source's own posting page, and
+    "fetched:adzuna-redirect" when the Adzuna details page failed and the
+    lead's own redirect URL answered instead.
 
     Per-source, because a single generic parser sent an Adzuna ad id to
     LinkedIn's job endpoint and got a 404 every time. Sixteen of the seventeen
@@ -607,9 +706,12 @@ def jd_text(url, carried=""):
     403s everything and Ashby renders in JavaScript. Re-fetching a page whose
     contents are already in hand is how the lane lost every role it found on
     2026-08-14. Carried text wins outright; no request is made at all.
+
+    The Adzuna search excerpt is never `carried`: it is a truncated snippet,
+    and the rule here is that the description is saved untrimmed or not at all.
     """
     if carried and len(strip_html(carried)) > 400:
-        return strip_html(carried)
+        return strip_html(carried), "sweep-api"
     host = urllib.parse.urlparse(url).netloc.lower()
 
     if "adzuna" in host:
@@ -618,12 +720,37 @@ def jd_text(url, carried=""):
         m = re.search(r"/(?:details|land/ad)/(\d+)", url) or re.search(r"(\d{8,})", url)
         if not m:
             raise ValueError(f"no adzuna id in {url}")
-        raw = fetch(ADZUNA_DETAILS.format(m.group(1)))
-        body = re.search(r'<section[^>]*class="[^"]*adp-body[^"]*"[^>]*>(.*?)</section>',
-                         raw, re.S)
-        if not body:
-            raise ValueError("adzuna page had no ad body")
-        return strip_html(body.group(1))
+        details = ADZUNA_DETAILS.format(m.group(1))
+        try:
+            body = _adzuna_body(fetch(details))
+            if body:
+                return body, "fetched"
+            failure, cause = "adzuna page had no ad body", None
+        except urllib.error.HTTPError as e:
+            failure, cause = f"adzuna details HTTP {e.code}", e
+        # Bounded fallback, one more request: the URL the lead arrived with,
+        # as the API handed it over. Since 2026-10-14 the bare details page
+        # has answered 405 on every fetch while the same page with the API's
+        # own query string serves the ad; the redirect may also land on the
+        # employer's site, which the generic extraction reads. The origin is
+        # recorded as the fallback so the posting file says where its JD
+        # came from. Nothing here ever uses the search excerpt as the JD.
+        original = str(fallback_url or url or "").strip().rstrip("/")
+        if not original or original == details or not urllib.parse.urlparse(original).netloc:
+            if cause is not None:
+                raise cause
+            raise ValueError(failure)
+        try:
+            raw = fetch(original)
+        except Exception as e:
+            raise ValueError(f"{failure}; redirect fallback {type(e).__name__}: {e}") from e
+        body = _adzuna_body(raw)
+        if body and len(body) > 400:
+            return body, "fetched:adzuna-redirect"
+        body = _generic_body(raw)
+        if body:
+            return body, "fetched:adzuna-redirect"
+        raise ValueError(f"{failure}; redirect fallback page had no readable body")
 
     if "linkedin" in host:
         m = re.search(r"/jobs/view/[^/?]*?(\d{8,})", url) or re.search(r"(\d{10})", url)
@@ -632,20 +759,12 @@ def jd_text(url, carried=""):
         raw = fetch(GUEST.format(m.group(1)))
         body = re.search(
             r'class="[^"]*show-more-less-html__markup[^"]*"[^>]*>(.*?)</div>', raw, re.S)
-        return strip_html(body.group(1) if body else raw)
+        return strip_html(body.group(1) if body else raw), "fetched"
 
-    raw = fetch(url)
-    for pat in (r'<div[^>]*class="[^"]*(?:job|posting)[-_]?(?:description|content)'
-                r'[^"]*"[^>]*>(.*?)</div>\s*</div>',
-                r'<section[^>]*class="[^"]*(?:job|posting)[^"]*"[^>]*>(.*?)</section>',
-                r'<main\b[^>]*>(.*?)</main>'):
-        m = re.search(pat, raw, re.S | re.I)
-        if m and len(strip_html(m.group(1))) > 400:
-            return strip_html(m.group(1))
-    txt = strip_html(re.sub(r"<(script|style)\b.*?</\1>", " ", raw, flags=re.S | re.I))
-    if len(txt) < 400:
+    body = _generic_body(fetch(url))
+    if body is None:
         raise ValueError("page had no readable body")
-    return txt
+    return body, "fetched"
 
 
 def where(location, text):
@@ -1216,15 +1335,21 @@ def main():
         own name: two workers cannot target the same path.
         """
         slug = slugify(j)
+        # Only jdHtml is carried text. description_excerpt rides along on the
+        # lead as evidence for the read and is never the JD.
         carried = j.get("jdHtml") or ""
+        _reset_request_mark()
         try:
-            text = jd_text(j["url"], carried)
+            text, origin = capture_text(j["url"], carried)
         except Exception as e:
             # Work owing, not a decision. Nothing has been ruled about this role.
+            if _request_went_out():
+                record_attempt(j, f"{type(e).__name__}: {e}")
             with results_lock:
                 unread.append({**j, "jdHtml": "", "error": f"{type(e).__name__}: {e}"})
             return
-        origin = "sweep-api" if carried and len(strip_html(carried)) > 400 else "fetched"
+        if _request_went_out():
+            record_attempt(j, f"ok: {origin}")
         why = None if a.capture_all else blocked(
             j.get("company", ""), j.get("title", ""), text
         )

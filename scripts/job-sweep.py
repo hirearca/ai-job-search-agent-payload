@@ -82,6 +82,7 @@ OUTDIR = KIT / "sweeps"
 SEEN = OUTDIR / ".seen-jobs.json"          # legacy flat id list, migrated into LEDGER
 LEDGER = OUTDIR / "lead-ledger.json"
 CURSORS = OUTDIR / "pagination-cursors.json"  # LinkedIn page-cap resume offsets
+ATTEMPTS = OUTDIR / "capture-attempts.json"   # job-capture's per-lead attempt journal
 
 # Why this file replaced the flat seen-list, 2026-08-12.
 #
@@ -1273,6 +1274,139 @@ def load_ledger():
     return ledger
 
 
+def load_capture_attempts():
+    """job-capture's attempt journal: {lead id: {attempts, lastAttempt, lastOutcome}}.
+
+    Written by job-capture for every lead a real request went out for (a
+    page, an HTTP error, a dead socket). A lead parked on the shared LinkedIn
+    cooldown is not in it: no request was made, nothing was learned. Missing
+    or broken means no attempts recorded, never a stop.
+    """
+    try:
+        data = json.loads(ATTEMPTS.read_text())
+    except (OSError, ValueError):
+        return {}
+    leads = data.get("leads") if isinstance(data, dict) else None
+    return {k: v for k, v in leads.items() if isinstance(v, dict)} if isinstance(leads, dict) else {}
+
+
+def backlog_order_key(first, jid, attempts):
+    """Unattempted leads first (oldest first among themselves), then attempted
+    leads by last attempt, oldest attempt first.
+
+    Oldest-first alone made one lead the probe forever: on 2026-10-17 the
+    lead at index 0 drew LinkedIn's 429 on four consecutive passes, re-armed
+    the escalating cooldown each time, and parked 40+ leads behind it; three
+    of those passes saved nothing. A lead that has been tried rotates behind
+    every lead that has not, so no single lead can be the probe twice in a
+    row while others wait.
+    """
+    a = attempts.get(jid) or {}
+    try:
+        n = int(a.get("attempts") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n <= 0:
+        return (0, "", first, jid)
+    return (1, str(a.get("lastAttempt") or ""), first, jid)
+
+
+# Fields a sweep lead carries that the ledger does not keep. The backlog
+# builder recovers them from the sweep reports on disk, so a backlog capture
+# knows what the fresh capture knew: a jdHtml the source handed over is
+# written without a request, and the Adzuna redirect URL and excerpt travel
+# with the lead (the excerpt is evidence for the read, never the JD).
+CARRIED_LEAD_FIELDS = ("jdHtml", "description_excerpt", "source_url", "role", "posted", "salary")
+
+
+def _report_leads(path, cache):
+    if path not in cache:
+        try:
+            d = json.loads(path.read_text())
+        except (OSError, ValueError):
+            d = None
+        cache[path] = ([j for j in (d.get("jobs") or []) + (d.get("verifyLocation") or [])
+                        if isinstance(j, dict)] if isinstance(d, dict) else [])
+    return cache[path]
+
+
+def recover_sweep_fields(rows):
+    """{lead id: carried fields} for the undecided rows, from sweep reports on disk.
+
+    The ledger row's `at` is the stamp of the report that last surfaced the
+    lead, so that file is read first with no scan. Leads not found there
+    (rows written before the stamp convention, or whose report is gone) are
+    looked for across every report, newest first, with backlog files last
+    since they are copies. A lead found nowhere just carries what the ledger
+    has, exactly as before.
+    """
+    want = {jid: v for _, jid, v in rows}
+    found, cache = {}, {}
+
+    def take(jid, j):
+        fields = {k: j[k] for k in CARRIED_LEAD_FIELDS if j.get(k)}
+        if fields:
+            found[jid] = fields
+
+    for jid, v in want.items():
+        path = OUTDIR / f"sweep-{v.get('at')}.json"
+        if v.get("at") and path.is_file():
+            for j in _report_leads(path, cache):
+                if j.get("id") == jid:
+                    take(jid, j)
+                    break
+    missing = set(want) - set(found)
+    if not missing:
+        return found
+    newest = lambda p: p.stat().st_mtime
+    reports = sorted((p for p in OUTDIR.glob("sweep-*.json")
+                      if not p.name.endswith("-backlog.json")), key=newest, reverse=True)
+    backlogs = sorted(OUTDIR.glob("sweep-*-backlog.json"), key=newest, reverse=True)
+    for path in reports + backlogs:
+        for j in _report_leads(path, cache):
+            jid = j.get("id")
+            if jid in missing:
+                take(jid, j)
+                if jid in found:
+                    missing.discard(jid)
+        if not missing:
+            break
+    return found
+
+
+# Lanes that passed keep() on published hiring eligibility (remoteIntl), which
+# the ledger does not keep. Their location string is never re-judged by name.
+REMOTE_LANE_SOURCES = {"himalayas", "jobicy", "remotive", "wwr", "arbeitnow"}
+
+
+def metadata_gate(jid, entry):
+    """Pre-capture gate on the sweep's own metadata: the drop reason, or None.
+
+    Runs the pack's one title/employer/location gate, keep(), on the title,
+    company and location the ledger holds for an undecided lead, before any
+    fetch is spent on it. A lead the gate rules out (an excluded profession,
+    a banned employer, a decline pattern, a location naming another country)
+    is decided in the ledger with that reason and never fetched. The gate
+    changes between passes (Step 0 tightens the title pre-filter, an employer
+    veto lands), and the backlog was still spending its scarcest resource,
+    the first LinkedIn fetch after a cooldown, on leads the current gate
+    would drop on sight.
+
+    Never on ambiguity: a blank title has nothing to judge and keep()'s own
+    "check" verdict (a location that names nowhere) means fetch it. The pay
+    floor cannot fire here because the ledger keeps no salary, which is
+    honest: unknown pay is never a drop.
+    """
+    title = str(entry.get("title") or "").strip()
+    if not title:
+        return None
+    job = {"id": jid, "title": title, "company": entry.get("company") or "",
+           "location": str(entry.get("location") or ""),
+           "remoteIntl": str(entry.get("source") or "").split(":")[0] in REMOTE_LANE_SOURCES}
+    verdict, why = keep(job)
+    return why if verdict == "drop" else None
+
+
 def save_ledger(ledger):
     # Per-call unique tmp name. Two writers (e.g. parallel --decide runs)
     # must never share one tmp file: the first replace() would steal the
@@ -1463,7 +1597,8 @@ def _build_parser():
                     help="the state to record with --decide")
     ap.add_argument("--why", default="", help="the reason to store with --decide")
     ap.add_argument("--undecided", action="store_true",
-                    help="list leads surfaced with no decision, oldest first, and exit")
+                    help="list leads surfaced with no decision (never-captured first, then by "
+                         "last capture attempt), write them as a backlog file, and exit")
     ap.add_argument("--stamp", default=None, help="YYYY-MM-DD for the report filename")
     ap.add_argument("--shadow-output", default=None,
                     help="explicit lossless shadow JSON path; opt-in only")
@@ -1542,13 +1677,39 @@ def main():
         # Awaiting a decision means not in any terminal state. "captured" is a
         # recorded decision (WRITABLE_TERMINAL), so listing it here contradicts
         # the display's own intent: leads in New with no decision recorded.
-        rows = [(v.get("firstSurfaced") or v.get("at", ""), k, v)
-                for k, v in ledger.items() if v.get("state") not in TERMINAL]
-        rows.sort()
+        open_rows = [(v.get("firstSurfaced") or v.get("at", ""), k, v)
+                     for k, v in ledger.items() if v.get("state") not in TERMINAL]
+        # Pre-capture gate: a lead the current title/employer/location gate
+        # drops on its sweep metadata is decided here, with the reason, and
+        # spends no fetch. Ambiguous leads (blank title, location that names
+        # nowhere) are fetched, never auto-decided.
+        today = datetime.now().strftime("%Y-%m-%d")
+        rows, gated = [], []
+        for first, jid, v in open_rows:
+            why = metadata_gate(jid, v)
+            if why:
+                v = dict(v, state="declined", why=f"{why} (pre-capture metadata gate)", at=today)
+                ledger[jid] = v
+                gated.append((jid, v))
+            else:
+                rows.append((first, jid, v))
+        if gated:
+            save_ledger(ledger)
+        attempts = load_capture_attempts()
+        rows.sort(key=lambda r: backlog_order_key(r[0], r[1], attempts))
+        if gated:
+            print(f"{len(gated)} leads decided on sweep metadata before any fetch (pre-capture gate):")
+            for jid, v in gated:
+                print(f"    {jid}  {(v.get('company') or '?')[:24]}  {(v.get('title') or '?')[:52]}\n"
+                      f"        {v['why']}")
+            print()
         print(f"{len(rows)} leads in New with no decision recorded\n")
         for first, jid, v in rows:
+            tried = attempts.get(jid) or {}
+            note = (f"  [tried x{tried.get('attempts')} last {tried.get('lastAttempt')}: "
+                    f"{str(tried.get('lastOutcome') or '')[:60]}]" if tried.get("attempts") else "")
             print(f"{first}  shown x{v.get('timesSurfaced', 1):<3} {(v.get('company') or '?')[:24]:<26}"
-                  f"{(v.get('title') or '?')[:52]:<54}\n    {jid}\n    {v.get('url') or ''}")
+                  f"{(v.get('title') or '?')[:52]:<54}{note}\n    {jid}\n    {v.get('url') or ''}")
         # The same rows, written as a sweep report so job-capture can take them
         # with --from-daily <stamp>-backlog and no parser of its own. On
         # 2026-10-16 the morning search hit LinkedIn's 429 before capture ran,
@@ -1558,15 +1719,32 @@ def main():
         # A lead with no stored URL cannot be fetched, so it is counted here
         # instead of being handed over as work that can only fail.
         stamp = a.stamp or "undated"
-        backlog = [{"source": v.get("source"), "id": jid, "title": v.get("title"),
-                    "company": v.get("company"), "location": v.get("location"),
-                    "url": v.get("url"), "sourceIds": v.get("sourceIds") or [jid],
-                    "firstSurfaced": first, "timesSurfaced": v.get("timesSurfaced", 1)}
-                   for first, jid, v in rows if v.get("url")]
+        carried = recover_sweep_fields(rows)
+        backlog = []
+        for first, jid, v in rows:
+            if not v.get("url"):
+                continue
+            job = {"source": v.get("source"), "id": jid, "title": v.get("title"),
+                   "company": v.get("company"), "location": v.get("location"),
+                   "url": v.get("url"), "sourceIds": v.get("sourceIds") or [jid],
+                   "firstSurfaced": first, "timesSurfaced": v.get("timesSurfaced", 1)}
+            # What the fresh capture knew, carried forward from the sweep
+            # report on disk: never less than the first capture had.
+            job.update(carried.get(jid) or {})
+            tried = attempts.get(jid) or {}
+            if tried.get("attempts"):
+                job["attempts"] = tried.get("attempts")
+                job["lastAttempt"] = tried.get("lastAttempt")
+                job["lastOutcome"] = tried.get("lastOutcome")
+            backlog.append(job)
         backlog_path = OUTDIR / f"sweep-{stamp}-backlog.json"
         backlog_path.write_text(json.dumps(
             {"stamp": f"{stamp}-backlog", "days": 0, "backlog": True,
              "undecided": len(rows), "noUrl": len(rows) - len(backlog),
+             "order": "unattempted first (oldest first), then by last capture attempt",
+             "gated": len(gated),
+             "gatedLeads": [{"id": jid, "why": v["why"]} for jid, v in gated],
+             "carriedFields": sum(1 for j in backlog if any(j.get(k) for k in CARRIED_LEAD_FIELDS)),
              "jobs": backlog, "verifyLocation": []}, indent=1))
         print(f"\nbacklog written to {backlog_path} ({len(backlog)} capturable); capture it with:\n"
               f"    python3 scripts/job-capture.py --from-daily {stamp}-backlog --no-wake")
