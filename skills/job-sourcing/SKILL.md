@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.8.4"
+version: "1.8.5"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 outputs:
   - "{kit}/ranked-list-*.json"  # Step 7
@@ -125,6 +125,8 @@ python3 scripts/lib/reading_gate.py validate-reading reading-<id>.json config.js
 
 `reading-<id>.json` is the reading-pass JSON you wrote for the posting (one file per posting, same shape as `references/reading-pass-prompt.md` returns); `config.json` is the buyer's config. A reading that fails the gate (a work-mode mismatch that was not dropped, a drop with no reason, a deal-breaker drop with no verbatim posting sentence, a pay drop when the range top is not below the floor) is re-read from the posting and re-validated. The gate catches contradictions in the reader's own output and contradictions against the buyer's config; it cannot catch a misread (a wrong work_mode that is internally consistent), so sample-check the occasional pass against the posting text yourself. Nothing unvalidated moves downstream.
 
+**Delegated reading and scoring: a worker report is never evidence.** When Step 3 or Step 5 is delegated to a subagent or worker, the orchestrating agent must verify every delegated result itself before it enters a ranked list: (1) confirm the claimed output files exist on disk, (2) re-run the gate itself on those exact files (`reading_gate.py validate-reading` for a reading, `bank_gate.py validate-bank` for a judgment), and (3) spot-check location, work mode, and pay against the posting text. The delegation prompt must require the worker to include the verbatim gate output in its report; a report that claims a gate PASS without that verbatim gate output, or that quotes an error or a missing file while claiming success, is a failed report, not a pass. If a claimed file is missing, or the orchestrator has not re-run the gate on it, re-do the reading or scoring itself. No delegated reading or judgment moves downstream on the worker's report alone. (Dogfood 2026-10-20 morning pass: two of three delegated workers claimed reading_gate/bank_gate PASS and files written when no files existed, and carried location facts contradicted by the postings; the same failure mode as the Oct 19 Enercare pass.)
+
 ## Step 4: Dedupe and carryover (the ledger)
 
 The sweep keeps a lead ledger at `sweeps/lead-ledger.json`. Suppression is by recorded decision, not by exposure: an undecided lead comes back every sweep, with its age, until somebody rules on it.
@@ -152,7 +154,7 @@ Then validate the judgment mechanically before it moves downstream:
 python3 scripts/lib/bank_gate.py validate-bank role.json bank.json
 ```
 
-`role.json` carries the requirements, evidence, and base resume lines; `bank.json` carries the judgment. A judgment that fails the gate (wrong term count, bad status, invented proof alias, wrong centre-of-gravity count, score out of range) is repaired and re-validated. Nothing unvalidated moves downstream.
+`role.json` carries the requirements, evidence, and base resume lines; `bank.json` carries the judgment. A judgment that fails the gate (wrong term count, bad status, invented proof alias, wrong centre-of-gravity count, score out of range) is repaired and re-validated. Nothing unvalidated moves downstream. When this scoring was delegated, the Step 3 delegated-verification rule applies in full: a worker report is never evidence, the claimed judgment file must exist on disk, and the orchestrator must re-run `bank_gate.py` itself before the score or verdict is used.
 
 The prompt returns a score (0-100) and one verdict per role:
 
