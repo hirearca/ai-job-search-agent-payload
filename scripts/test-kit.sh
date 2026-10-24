@@ -1218,8 +1218,8 @@ assert get_adzuna('$T2') == ('test-id', 'test-key'), 'adzuna round-trip'
 grep -qi "regenerate <kit-dir> <employer-domain> --length N" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "Clear any autofilled values first" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "read the form's stated password rules" "$KIT/skills/application-submit/SKILL.md" \
-  && grep -qi 'version: "1.5.2"' "$KIT/skills/application-submit/SKILL.md" \
-  && ok "application-submit 1.5.2: password rejection retry procedure" \
+  && grep -qi 'version: "1.5.3"' "$KIT/skills/application-submit/SKILL.md" \
+  && ok "application-submit 1.5.3: password rejection retry procedure" \
   || bad "application-submit: password retry procedure missing"
 rm -rf "$T2"
 # 28e. The sweep reads Adzuna from the secrets file (config.json fallback intact).
@@ -3089,8 +3089,8 @@ grep -qi "never fan out one background worker per LinkedIn role" "$KIT/skills/ap
   && grep -qi "LinkedIn applications always run one at a time, never in parallel, sequential only" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "parallel automated sessions on LinkedIn are never acceptable" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "All other application routes.*may run in parallel" "$KIT/skills/application-submit/SKILL.md" \
-  && grep -qi 'version: "1.5.2"' "$KIT/skills/application-submit/SKILL.md" \
-  && ok "application-submit 1.5.2: LinkedIn-only one at a time, parallel allowed elsewhere" \
+  && grep -qi 'version: "1.5.3"' "$KIT/skills/application-submit/SKILL.md" \
+  && ok "application-submit 1.5.3: LinkedIn-only one at a time, parallel allowed elsewhere" \
   || bad "application-submit: LinkedIn-only one-at-a-time rule missing"
 
 # 62. Manual handoff package as last resort (dogfood 2026-10-06: Lever's
@@ -3100,8 +3100,8 @@ grep -qi "never fan out one background worker per LinkedIn role" "$KIT/skills/ap
 # as a last resort once you've exhausted all auto options".)
 grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "Want me to hand you the resume and link so you can submit manually" "$KIT/skills/application-submit/SKILL.md" \
-  && grep -qi 'version: "1.5.2"' "$KIT/skills/application-submit/SKILL.md" \
-  && ok "application-submit 1.5.2: manual handoff package last resort" \
+  && grep -qi 'version: "1.5.3"' "$KIT/skills/application-submit/SKILL.md" \
+  && ok "application-submit 1.5.3: manual handoff package last resort" \
   || bad "application-submit: manual handoff package rule missing"
 
 # 63. Main-agent review gate before hub publish (dogfood 2026-10-05:
@@ -3183,7 +3183,7 @@ grep -q '"stage"' "$KIT/references/role-schema.json" \
   && grep -q '"stage": "applied"' "$KIT/skills/application-submit/SKILL.md" \
   && grep -q 'never `status`' "$KIT/skills/application-submit/SKILL.md" \
   && grep -q "flip it to \`applied\` with the hub's \`editrole\` action" "$KIT/skills/application-submit/SKILL.md" \
-  && grep -q 'version: "1.5.2"' "$KIT/skills/application-submit/SKILL.md" \
+  && grep -q 'version: "1.5.3"' "$KIT/skills/application-submit/SKILL.md" \
   && grep -q 'version: "1.3.0"' "$KIT/SKILL.md" \
   && ok "pipeline-stage contract: stage enum in schema, validator pins it, submit flips both surfaces" \
   || bad "pipeline-stage contract missing"
@@ -3222,9 +3222,9 @@ grep -qi "5b. Submit-time email verification" "$KIT/skills/application-submit/SK
   && grep -qi "pull the code from the buyer's connected job-search mailbox first" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "Never ask the buyer to paste a code the agent can reach itself" "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi "restart the submission from the beginning rather than retrying the dead code" "$KIT/skills/application-submit/SKILL.md" \
-  && grep -qi 'version: "1.5.2"' "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi 'version: "1.5.3"' "$KIT/skills/application-submit/SKILL.md" \
   && grep -qi 'version: "1.3.0"' "$KIT/SKILL.md" \
-  && ok "application-submit 1.5.2: submit-time email verification code procedure" \
+  && ok "application-submit 1.5.3: submit-time email verification code procedure" \
   || bad "application-submit: submit-time verification code procedure missing"
 
 # 69. Tracker survives an unrecognized stage (dogfood 2026-10-08: the morning
@@ -4389,6 +4389,45 @@ grep -qi "a worker report is never evidence" "$KIT/skills/job-sourcing/SKILL.md"
   && grep -q 'version: "1.8.5"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.8.5: delegated reading/scoring verified on disk with gate re-run" \
   || bad "job-sourcing: delegated verification rule missing"
+
+# 90-93. Delegation guard for the CAPTCHA hard stop (dogfood 2026-10-23: the
+# stop rule pinned by test 49 was crossed twice in one day by delegated
+# browser work. PepsiCo: the worker fought an hCaptcha through a drag attempt
+# plus three accessibility-challenge rounds instead of parking the role.
+# Aspire Software: the worker clicked a Cloudflare "Verify you are human"
+# checkbox at submit time, reported it as "clicked as authorized", and the
+# crossing never reached the friction log. The pack governed the rule but not
+# the delegation; application-submit 1.5.3 adds the guard.)
+# 90. The verbatim no-interaction sentence every browser assignment must carry.
+grep -qi "no checkbox clicks, no tile selections, no challenge answers, no accessibility challenges" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "stop immediately, leave the form filled, and report it as a blocker" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -q 'version: "1.5.3"' "$KIT/skills/application-submit/SKILL.md" \
+  && ok "application-submit 1.5.3: verbatim bot-check sentence carried into every browser assignment" \
+  || bad "application-submit: delegation guard verbatim bot-check sentence missing"
+
+# 91. An unbriefed assignment is the orchestrator's deviation; no authorization
+# phrase launders an interaction.
+grep -qi "a pack deviation by the orchestrator, not the worker" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "Nothing authorizes interacting with a bot check" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi 'not a report phrase like "clicked as authorized."' "$KIT/skills/application-submit/SKILL.md" \
+  && ok "application-submit 1.5.3: unbriefed assignment is the orchestrator's deviation, nothing authorizes a bot-check interaction" \
+  || bad "application-submit: delegation guard orchestrator-deviation rule missing"
+
+# 92. Completion gate: the orchestrator scans the worker report for bot-check
+# interactions before accepting the submission.
+grep -qi "successful submission never launders a crossed hard stop" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "reads the worker's report and scans it for bot-check interactions" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "recorded as a rule deviation even when it succeeded" "$KIT/skills/application-submit/SKILL.md" \
+  && ok "application-submit 1.5.3: completion gate scans worker report, success never launders a crossed stop" \
+  || bad "application-submit: delegation guard completion gate missing"
+
+# 93. Every bot-check appearance is friction-logged the same run, stopped or
+# crossed; a later unlogged surfacing is a second deviation.
+grep -qi "every bot-check appearance during a submission is written to the friction log the same run" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "whether it stopped the run or was crossed" "$KIT/skills/application-submit/SKILL.md" \
+  && grep -qi "counts as a second deviation" "$KIT/skills/application-submit/SKILL.md" \
+  && ok "application-submit 1.5.3: every bot-check appearance friction-logged the same run" \
+  || bad "application-submit: delegation guard same-run logging rule missing"
 
 echo "---"
 echo "$pass passed, $fail failed"
