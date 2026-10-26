@@ -30,6 +30,8 @@ cat > "$T/kit/resume/base-resume.html" <<'EOF'
 <li>Same line twice.</li>
 <li>Same line twice.</li>
 <li>Untouched line.</li>
+<li>Owned the company’s reporting controls.</li>
+<li>Reviewed the vendor's contracts.</li>
 </ul>
 <p class="role">Analyst | 2020 to 2022</p>
 EOF
@@ -40,7 +42,9 @@ cat > "$A/role.json" <<'EOF'
  {"line_id": "L3", "frozen": false, "text": "Same line twice."},
  {"line_id": "L4", "frozen": false, "text": "Not in the HTML."},
  {"line_id": "L5", "frozen": true,  "text": "Analyst"},
- {"line_id": "L6", "frozen": false, "text": "Untouched line."}
+ {"line_id": "L6", "frozen": false, "text": "Untouched line."},
+ {"line_id": "L7", "frozen": false, "text": "Owned the company's reporting controls."},
+ {"line_id": "L8", "frozen": false, "text": "Reviewed the vendor’s contracts."}
 ]}
 EOF
 word() { printf '%s' "$1" > "$A/wording.json"; }
@@ -97,6 +101,19 @@ word '{"headline": "Planning \u2014 Analytics", "edits": []}'
 run --out "$T/o7.html" && grep -q 'em dash' "$T/stderr" \
   && ok "em dash: warned on stderr" \
   || bad "em dash: no warning"
+
+# 8. Quote typography: bank straight vs baseline curly, and the reverse,
+#    must both assemble (dogfood 2026-10-26: bank L25 "company's" straight
+#    vs baseline curly failed assembly and forced a hand fix per role).
+word '{"headline": "", "edits": [
+ {"line_id": "L7", "replacement": "Owned the reporting controls."},
+ {"line_id": "L8", "replacement": "Reviewed the vendor contracts."}]}'
+if run --out "$T/o8.html"; then
+  grep -qx '<li>Owned the reporting controls.</li>' "$T/o8.html" \
+   && grep -qx '<li>Reviewed the vendor contracts.</li>' "$T/o8.html" \
+    && ok "quote variants: straight/curly apostrophe mismatch still assembles" \
+    || bad "quote variants: output content wrong"
+else bad "quote variants: exited non-zero: $(cat "$T/stderr")"; fi
 
 # ---- Part 2: regression against the Proof known-good run -------------------
 # The known-good tailored-resume.html also carries the agent's manual

@@ -3253,8 +3253,8 @@ grep -q "unrecognized stage: tailoring" "$T/badstage/tracker.json" \
   || bad "tracker: bad stage not flagged or not counted under New"
 grep -qi "Tracker stages are the contract's, not yours" "$KIT/skills/resume-tailor/SKILL.md" \
   && grep -qi "Never invent a stage value" "$KIT/skills/resume-tailor/SKILL.md" \
-  && grep -qi 'version: "1.3.2"' "$KIT/skills/resume-tailor/SKILL.md" \
-  && ok "resume-tailor 1.3.2: tracker-stage discipline rule" \
+  && grep -qi 'version: "1.3.3"' "$KIT/skills/resume-tailor/SKILL.md" \
+  && ok "resume-tailor 1.3.3: tracker-stage discipline rule" \
   || bad "resume-tailor: tracker-stage discipline rule missing"
 
 # 70. attachresume test-attach rule (dogfood 2026-10-08: during Jobgether

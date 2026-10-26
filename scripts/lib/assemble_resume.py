@@ -11,8 +11,14 @@ mechanical part only:
   1. For each edit, look up the line's original text in role.json
      (base_lines, by line_id).
   2. Find that text in the baseline HTML as a whole element body
-     (">text</"), trying the raw form and the HTML-escaped forms
-     (&amp; &lt; &gt; &quot; &#x27; &#39;).
+     (">text</"), trying the raw form, the HTML-escaped forms
+     (&amp; &lt; &gt; &quot; &#x27; &#39;), and typographic quote
+     variants (straight ' and " against curly U+2018/U+2019 and
+     U+201C/U+201D, and back). The evidence bank and the baseline HTML
+     are produced by different passes and legitimately differ in quote
+     typography (e.g. bank "company's" vs baseline "company's" with a
+     curly apostrophe); that difference alone must never fail assembly.
+     The exactly-one-hit rule still applies across all forms combined.
   3. Replace it with the edit's replacement, escaped the way the
      baseline escapes text.
   4. Put the wording headline in the masthead positioning line
@@ -59,14 +65,45 @@ def load_json(path):
         die(f"cannot read {path}: {e}", 2)
 
 
-def text_forms(text):
-    """The raw text plus every escaped form the baseline might store."""
-    forms = [
+CURLY_TO_STRAIGHT = {
+    "\u2018": "'", "\u2019": "'", "\u02bc": "'",
+    "\u201c": '"', "\u201d": '"',
+}
+STRAIGHT_TO_CURLY_APOS = {"'": "\u2019"}
+
+
+def _swap(text, table):
+    return "".join(table.get(ch, ch) for ch in text)
+
+
+def punctuation_variants(text):
+    """Quote-typography variants of a line's text.
+
+    The bank (extraction output) and the baseline HTML (resume-builder
+    output) are written by different passes and may store the same line
+    with straight or curly quotes/apostrophes. All variants are tried;
+    the caller still requires exactly one hit across every form.
+    """
+    variants = [
         text,
-        html.escape(text, quote=False),
-        html.escape(text, quote=True),
-        html.escape(text, quote=True).replace("&#x27;", "&#39;"),
+        _swap(text, CURLY_TO_STRAIGHT),
+        _swap(text, STRAIGHT_TO_CURLY_APOS),
+        _swap(_swap(text, CURLY_TO_STRAIGHT), STRAIGHT_TO_CURLY_APOS),
     ]
+    return list(dict.fromkeys(variants))
+
+
+def text_forms(text):
+    """Every form the baseline might store a line's text in: each
+    punctuation variant, raw and in each HTML-escaped form."""
+    forms = []
+    for variant in punctuation_variants(text):
+        forms += [
+            variant,
+            html.escape(variant, quote=False),
+            html.escape(variant, quote=True),
+            html.escape(variant, quote=True).replace("&#x27;", "&#39;"),
+        ]
     return list(dict.fromkeys(forms))
 
 

@@ -1,6 +1,6 @@
 ---
 name: resume-tailor
-version: "1.3.2"
+version: "1.3.3"
 description: "Tailors a resume to each approved role. Rewrites positioning around the role's centre of gravity using only the buyer's real evidence, then stages the finished package ready to submit. The buyer's approval of the role IS the approval of the resume: no second review is asked."
 outputs:
   - "{app}/tailoring-receipt.json"
@@ -64,7 +64,7 @@ A hit kills the line outright: no rewording a banned claim into something adjace
 ```
 python3 scripts/lib/bank_gate.py check-banned-render banned.json tailored-resume.html
 ```
-8. **Render** (main agent): run `kit start resume-tailor` first if you have not already in this session. Assemble `tailored-resume.html` from the baseline with the surviving edits applied (run `python3 scripts/lib/assemble_resume.py applications/<id>/`: it applies wording.json's edits and headline to `resume/base-resume.html`, writes `applications/<id>/tailored-resume.html`, and exits non-zero naming the line_id if any line's text is not found exactly once; never hand-patch around a failure), then run the **Selected Impact swap**: reorder the Selected Impact block so its first two bullets prove the top two priorities ranked in step 2c; swap in alternate pre-approved Selected Impact lines from the baseline pool when one matches a priority better. NEVER rewrite a Selected Impact line's wording: reorder or swap only. Selected Impact lines sit outside the word-growth caps in step 6. Then render the PDF with `scripts/lib/render_resume.py`. Verify the render: every claim's text must appear in the PDF's extracted text, in order, with no garbled bullets or missing sections. A claim the PDF drops or scrambles is a render failure, not a passing package. Then run the density gate on the rendered PDF's extracted text:
+8. **Render** (main agent): run `kit start resume-tailor` first if you have not already in this session. Assemble `tailored-resume.html` from the baseline with the surviving edits applied (run `python3 scripts/lib/assemble_resume.py applications/<id>/`: it applies wording.json's edits and headline to `resume/base-resume.html`, writes `applications/<id>/tailored-resume.html`, and exits non-zero naming the line_id if any line's text is not found exactly once; it tolerates straight-vs-curly quote typography differences between the bank's base_lines and the baseline HTML, so never hand-normalize a role.json line's apostrophes or quotes to work around a match failure; never hand-patch around a failure), then run the **Selected Impact swap**: reorder the Selected Impact block so its first two bullets prove the top two priorities ranked in step 2c; swap in alternate pre-approved Selected Impact lines from the baseline pool when one matches a priority better. NEVER rewrite a Selected Impact line's wording: reorder or swap only. Selected Impact lines sit outside the word-growth caps in step 6. Then render the PDF with `scripts/lib/render_resume.py`. Verify the render: every claim's text must appear in the PDF's extracted text, in order, with no garbled bullets or missing sections. A claim the PDF drops or scrambles is a render failure, not a passing package. Then run the density gate on the rendered PDF's extracted text:
 
 ```
 python3 scripts/lib/bank_gate.py check-density tailored-resume.pdf
