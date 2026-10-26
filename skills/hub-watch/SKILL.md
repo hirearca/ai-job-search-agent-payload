@@ -1,6 +1,6 @@
 ---
 name: hub-watch
-version: "1.5.0"
+version: "1.6.0"
 description: "Watches the hub for buyer decisions between runs. Every 15 minutes it diffs hub role states against a watermark; approvals ping the agent so the tailor-and-submit queue starts now, declines are ledgered silently."
 ---
 
@@ -20,6 +20,13 @@ The buyer decides in the hub (Approve/Decline), not in chat. Without this watch,
 - `hub-watch-state.json` in the kit root: `{ "<role-id>": "<status>", ... }`.
 - First run: write the watermark from current hub state and say nothing. Existing state is not news.
 - Every run: read hub state via `gethub`, diff against the watermark, act on transitions, then write the new watermark.
+
+## Counting hub state
+
+Any count the watch reports comes from one source only: tally the status field of every role in this run's gethub return. Never report counts taken from the hub card layout, a prior run's summary, the watermark file, or memory. A watchdog summary that disagrees with a fresh gethub tally is wrong by definition; the gethub tally wins, and the kit's per-role files (each role's role.json) are the cross-check when a single role's state is in doubt.
+
+- A role counts as `applied` only when this run's gethub return shows its status as applied. A tailored resume attached, a submission launched, or a submission in flight does not make a role applied: until the hub itself moves the role, it is still `up_next` and still belongs on the STILL PENDING list.
+- Before reporting any counts, run two checks on the tally: the per-status counts must sum to the total number of roles returned, and the `up_next` count must equal the length of `pending_approvals` after this run's diff. If either check fails, recount from a fresh gethub return and do not report the mismatched numbers.
 
 ## On a state change
 

@@ -3022,8 +3022,8 @@ grep -qi "If the buyer volunteers a credential on their own" "$KIT/skills/inbox-
   && grep -qi "any ad-hoc" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "includeSpamTrash=true" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi 'version: "1.10.0"' "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi 'version: "1.5.0"' "$KIT/skills/hub-watch/SKILL.md" \
-  && ok "inbox-watch 1.10.0 / hub-watch 1.5.0: volunteered-credential rule and all-folders search scope" \
+  && grep -qi 'version: "1.6.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && ok "inbox-watch 1.10.0 / hub-watch 1.6.0: volunteered-credential rule and all-folders search scope" \
   || bad "inbox-watch 1.10.0 / hub-watch 1.2.0: volunteered-credential or search-scope rule missing"
 
 # 58. Rejection matching handles company name variations (dogfood
@@ -3124,8 +3124,8 @@ grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-
 grep -qi "pending_approvals" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "STILL PENDING" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "Persistent re-ping" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi 'version: "1.5.0"' "$KIT/skills/hub-watch/SKILL.md" \
-  && ok "hub-watch 1.5.0: persistent re-ping for stalled approvals" \
+  && grep -qi 'version: "1.6.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && ok "hub-watch 1.6.0: persistent re-ping for stalled approvals" \
   || bad "hub-watch: re-ping rule missing"
 
 # 62. Silent background work (dogfood 2026-10-05: buyer's ruling "don't
@@ -3162,7 +3162,7 @@ grep -qi "Overdue review escalation (the gate has no timeout)" "$KIT/skills/job-
   && grep -qi "REVIEW OVERDUE" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Overdue review check" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "REVIEW OVERDUE" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi 'version: "1.5.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'version: "1.6.0"' "$KIT/skills/hub-watch/SKILL.md" \
   && ok "overdue-review escalation: no auto-publish, REVIEW OVERDUE flag" \
   || bad "overdue-review escalation rule missing"
 
@@ -3277,11 +3277,11 @@ grep -qi "Never run a test attach on a live role card" "$KIT/references/hub-desi
 # on the first employer-level decline, one is enough. Now hub-watch records
 # the buyer's verbatim decline reason in the ledger, and job-sourcing's Step 0
 # treats a ledger reason that names the employer as an employer-level reason.
-# hub-watch 1.5.0; job-sourcing 1.8.1.)
+# hub-watch 1.6.0; job-sourcing 1.8.1.)
 grep -qi 'declined in hub: <verbatim reason>' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "Never paraphrase or shorten the reason" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "buyer-initiated withdrawal" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi 'version: "1.5.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'version: "1.6.0"' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "read the ledger reasons, not just the counts" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'a reason that names the employer' "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'version: "1.8.5"' "$KIT/skills/job-sourcing/SKILL.md" \
@@ -4428,6 +4428,26 @@ grep -qi "every bot-check appearance during a submission is written to the frict
   && grep -qi "counts as a second deviation" "$KIT/skills/application-submit/SKILL.md" \
   && ok "application-submit 1.5.3: every bot-check appearance friction-logged the same run" \
   || bad "application-submit: delegation guard same-run logging rule missing"
+
+# 94. Hub-state counts come only from this run's gethub tally (dogfood
+# 2026-10-26: the 17:39 hub-watchdog reported 43 applied / 5 up_next after
+# the approval wave; verified false against gethub and role.json: actual
+# 38 applied / 10 up_next / 43 withdrawn, the five wave roles still
+# up_next with resumes attached and no submissions run. The watchdog had
+# counted resume-ready / submission-in-flight roles as applied. hub-watch
+# 1.6.0 adds the counting rule: tally the gethub status field only, a
+# tailored resume or a launched submission never makes a role applied,
+# and the tally must pass the sum and pending_approvals length checks
+# before any count is reported.)
+grep -qi "Counting hub state" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "tally the status field of every role in this run's gethub return" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "does not make a role applied" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "counts must sum to the total number of roles returned" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'up_next` count must equal the length of `pending_approvals`' "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "Never report counts taken from the hub card layout" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'version: "1.6.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && ok "hub-watch 1.6.0: hub-state counts tallied from this run's gethub return only, resume attached is not applied" \
+  || bad "hub-watch: gethub counting rule missing"
 
 echo "---"
 echo "$pass passed, $fail failed"
