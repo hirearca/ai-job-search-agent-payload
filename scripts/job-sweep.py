@@ -64,6 +64,9 @@ from role_schema import (  # noqa: E402
     normalize_adzuna,
     normalize_linkedin,
 )
+from stamp_lock import (  # noqa: E402
+    EXIT_BLOCKED, StampLocked, guard as stamp_guard,
+)
 
 
 def _buyer_config():
@@ -1647,7 +1650,23 @@ def _parse_args(argv=None):
     return _build_parser().parse_args(argv)
 
 
+# The stamp lock this process holds, released by main() on every exit path.
+_STAMP_LOCK = None
+
+
 def main():
+    """Run the sweep and always give the stamp back, however the run ends."""
+    global _STAMP_LOCK
+    try:
+        return _main()
+    finally:
+        if _STAMP_LOCK is not None:
+            _STAMP_LOCK.release()
+            _STAMP_LOCK = None
+
+
+def _main():
+    global _STAMP_LOCK
     try:
         from kit_guard import require_skill
         require_skill("job-sourcing", step=1)
@@ -1669,6 +1688,28 @@ def main():
             f"disabled source(s): {', '.join(sorted(disabled_sources))}; "
             f"active sources are {', '.join(ACTIVE_SOURCES)}"
         )
+
+    # One writer per stamp. The stamp names every shared file this run
+    # writes (report, backlog file, ledger rows), and two runs on one stamp
+    # overwrote each other's work on 2026-10-18 (topup104: two surfaced leads
+    # lost). The lock is taken here, before anything under sweeps/ is read
+    # or created, so a blocked run leaves nothing behind. --decide takes it
+    # only when a --stamp is given; a bare decide keeps its own atomic write.
+    stamp = a.stamp or "undated"
+    lock_note = None
+    if a.stamp or not a.decide:
+        try:
+            _STAMP_LOCK, stamp, lock_note = stamp_guard(KIT, stamp, "job-sweep.py")
+        except StampLocked as held:
+            print(str(held), file=sys.stderr)
+            raise SystemExit(EXIT_BLOCKED)
+        if lock_note:
+            # The lock could not be taken at all, so this run writes under a
+            # stamp of its own rather than sharing one blind. Said twice: on
+            # stderr now, and in the report file below.
+            print(lock_note, file=sys.stderr)
+    lock_report = ({"fallback": True, "requestedStamp": a.stamp or "undated",
+                    "stamp": stamp, "note": lock_note} if lock_note else None)
 
     OUTDIR.mkdir(parents=True, exist_ok=True)
     ledger = load_ledger()
@@ -1718,7 +1759,6 @@ def main():
         # file hand-built that day to recover them had exactly this shape.
         # A lead with no stored URL cannot be fetched, so it is counted here
         # instead of being handed over as work that can only fail.
-        stamp = a.stamp or "undated"
         carried = recover_sweep_fields(rows)
         backlog = []
         for first, jid, v in rows:
@@ -1745,7 +1785,10 @@ def main():
              "gated": len(gated),
              "gatedLeads": [{"id": jid, "why": v["why"]} for jid, v in gated],
              "carriedFields": sum(1 for j in backlog if any(j.get(k) for k in CARRIED_LEAD_FIELDS)),
+             **({"stampLock": lock_report} if lock_report else {}),
              "jobs": backlog, "verifyLocation": []}, indent=1))
+        if lock_note:
+            print(f"\n{lock_note}")
         print(f"\nbacklog written to {backlog_path} ({len(backlog)} capturable); capture it with:\n"
               f"    python3 scripts/job-capture.py --from-daily {stamp}-backlog --no-wake")
         return
@@ -1764,7 +1807,6 @@ def main():
     # deliberately comes back.
     seen = set() if a.no_seen else {k for k, v in ledger.items() if v.get("state") in TERMINAL}
     known = known_companies()
-    stamp = a.stamp or "undated"
     report_path = OUTDIR / f"sweep-{stamp}.json"
     shadow_path = None
     if a.shadow_output is not None:
@@ -1915,6 +1957,7 @@ def main():
          "postedDateFilter": posted_filter,
          "duplicateSourceRows": len(duplicate_rows),
          "duplicateGroups": duplicate_rows[:100],
+         **({"stampLock": lock_report} if lock_report else {}),
          "jobs": kept, "verifyLocation": check,
          "alreadyInPipelineJobs": already}, indent=1))
 
@@ -1922,6 +1965,8 @@ def main():
         save_ledger(ledger)
 
     stale = sum(1 for j in kept + check if j.get("timesSurfaced", 1) > 1)
+    if lock_note:
+        print(f"\n{lock_note}")
     print(f"\nraw={len(raw)}  new={len(kept)}  verify-location={len(check)}  "
           f"already-in-pipeline={len(already)}  dropped={len(dropped)}  "
           f"carried-over-undecided={stale}\n")

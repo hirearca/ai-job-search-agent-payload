@@ -422,7 +422,7 @@ PYEOF
     && grep -q "Nothing unvalidated moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 3 wires in the reading gate" \
     || bad "job-sourcing reading-gate wiring"
-  grep -q 'version: "1.8.5"' "$KIT/skills/job-sourcing/SKILL.md" \
+  grep -q 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing version bumped to 1.8.5" || bad "job-sourcing version bump"
   grep -q 'Step 7 is not complete until every ranked role is marked decided' "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 7 decides-mark verification wired" || bad "job-sourcing Step 7 verification missing"
@@ -3112,7 +3112,7 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
 grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.5"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.6.0: main-agent review gate before hub publish" \
   || bad "job-sourcing: review gate missing"
 
@@ -3205,7 +3205,7 @@ grep -qi "omitted, never sent as null" "$KIT/references/hub-design.md" \
 # reposts, never score them blind. job-sourcing 1.7.0.)
 grep -qi "Also compare this sweep's own fresh captures by JD hash" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never score all of them blind" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.5"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.7.0: within-sweep JD-hash repost dedupe" \
   || bad "job-sourcing: within-sweep repost dedupe missing"
 
@@ -3284,7 +3284,7 @@ grep -qi 'declined in hub: <verbatim reason>' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi 'version: "1.6.0"' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "read the ledger reasons, not just the counts" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'a reason that names the employer' "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.5"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "employer veto: hub decline reasons flow verbatim into the ledger, Step 0 fires the veto on them" \
   || bad "employer-veto signal path: verbatim hub reasons missing"
 
@@ -3299,7 +3299,7 @@ grep -qi 'declined in hub: <verbatim reason>' "$KIT/skills/hub-watch/SKILL.md" \
 grep -qi 'add the employer to banned_employers' "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'a veto sitting only in deal_breakers does not stop a sweep' "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'copy it into banned_employers on the spot' "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.5"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "employer veto: vetoed employers land in banned_employers so the sweep gate drops them" \
   || bad "employer veto write location"
 
@@ -3376,7 +3376,7 @@ grep -qi "Adzuna detail failure fallback" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "seeMoreJobPostings/search" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never accept the first hit without the company check" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "A confirmed LinkedIn posting becomes the capture" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.5"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.8.3: Adzuna detail failure falls back to LinkedIn guest resolution" \
   || bad "job-sourcing: Adzuna detail fallback missing"
 
@@ -3565,7 +3565,7 @@ bc=$(grep -n 'job-capture.py --from-daily [0-9-]*-backlog' "$KIT/skills/job-sour
 sw=$(grep -n 'job-sweep.py --source linkedin --source adzuna' "$KIT/skills/job-sourcing/SKILL.md" | head -1 | cut -d: -f1)
 [ -n "$bl" ] && [ -n "$bc" ] && [ -n "$sw" ] && [ "$bl" -lt "$bc" ] && [ "$bc" -lt "$sw" ] \
   && grep -q "Backlog first, then search" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -q 'version: "1.8.5"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.8.5: backlog capture is ordered before the new search" \
   || bad "job-sourcing backlog-first ordering"
 
@@ -4386,7 +4386,7 @@ grep -qi "a worker report is never evidence" "$KIT/skills/job-sourcing/SKILL.md"
   && grep -qi "re-run the gate itself on those exact files" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "verbatim gate output" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "No delegated reading or judgment moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -q 'version: "1.8.5"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.8.5: delegated reading/scoring verified on disk with gate re-run" \
   || bad "job-sourcing: delegated verification rule missing"
 
@@ -4448,6 +4448,393 @@ grep -qi "Counting hub state" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi 'version: "1.6.0"' "$KIT/skills/hub-watch/SKILL.md" \
   && ok "hub-watch 1.6.0: hub-state counts tallied from this run's gethub return only, resume attached is not applied" \
   || bad "hub-watch: gethub counting rule missing"
+
+# 95. Stamp-level single-writer guard, sweep (loop 5, dogfood 2026-10-18
+# topup104: two writers ran the same stamp in parallel, the last writer won
+# the sweep file, capture index, attempts journal and ledger rows, and two
+# surfaced leads were overwritten out of the record). Two real processes.
+# Writer A takes the stamp and is frozen inside its (faked) LinkedIn fetch
+# on a gate file; writer B runs the same stamp while A holds it and must be
+# BLOCKED naming A, with nothing in the kit tree changed by B (hashes and
+# mtimes before and after). A capture on the -backlog phase of the same
+# stamp is blocked the same way (one lock per scan, not per filename). A is
+# then released and its sweep file and ledger must be byte-identical to a
+# solo run on a pristine copy of the fixture.
+RK="$T/race-kit"
+mkdir -p "$RK/sweeps" "$RK/applications"
+cat > "$RK/config.json" <<'EOF'
+{"country": "ca", "universe_titles": ["Financial Analyst"],
+ "requirements": {"cities": ["Toronto"]}, "banned_employers": ["Acme Corp"]}
+EOF
+cat > "$T/race-ledger.json" <<'EOF'
+{"li-9000": {"state": "surfaced", "why": "shown", "at": "2026-10-30", "firstSurfaced": "2026-10-30", "timesSurfaced": 1,
+             "company": "Fabrikam", "title": "Financial Analyst", "location": "Toronto, Ontario, Canada",
+             "url": "https://ca.linkedin.com/jobs/view/financial-analyst-at-fabrikam-9000", "source": "linkedin", "sourceIds": ["li-9000"]}}
+EOF
+cp "$T/race-ledger.json" "$RK/sweeps/lead-ledger.json"
+cat > "$RK/sweeps/sweep-2026-10-31-topup1-backlog.json" <<'EOF'
+{"stamp": "2026-10-31-topup1-backlog", "days": 0, "backlog": true, "jobs": [
+ {"source": "linkedin", "id": "li-9000", "title": "Financial Analyst", "company": "Fabrikam",
+  "location": "Toronto, Ontario, Canada", "url": "https://ca.linkedin.com/jobs/view/financial-analyst-at-fabrikam-9000"}],
+ "verifyLocation": []}
+EOF
+cp -r "$RK" "$T/race-solo"
+# Driver: the sweep script in its own process, LinkedIn source faked. The fake
+# touches STARTED when called and then waits for GATE to exist, so the test
+# controls exactly when writer A is allowed to finish.
+cat > "$T/race-sweep.py" <<'PYEOF'
+import os, pathlib, sys, time
+script, stamp, gate, started = sys.argv[1:5]
+src = open(script).read().split('if __name__')[0]
+g = {'__name__': 'sweep_under_test', '__file__': script}
+exec(compile(src, script, 'exec'), g)
+ROWS = [
+ dict(source="linkedin", id="li-9001", title="Senior Financial Analyst", company="Northwind",
+      location="Toronto, Ontario, Canada", url="https://ca.linkedin.com/jobs/view/senior-financial-analyst-at-northwind-9001", posted="2026-10-31"),
+ dict(source="linkedin", id="li-9002", title="FP&A Manager", company="Contoso",
+      location="Toronto, Ontario, Canada", url="https://ca.linkedin.com/jobs/view/fpa-manager-at-contoso-9002", posted="2026-10-31"),
+]
+def fake_linkedin(days):
+    pathlib.Path(started).touch()
+    deadline = time.time() + 30
+    while not os.path.exists(gate):
+        if time.time() > deadline:
+            raise SystemExit("gate never opened")
+        time.sleep(0.05)
+    return [dict(r) for r in ROWS]
+g['SOURCES'] = dict(g['SOURCES'], linkedin=fake_linkedin)
+sys.argv = ['job-sweep.py', '--source', 'linkedin', '--days', '1', '--stamp', stamp]
+g['main']()
+PYEOF
+# Snapshot: every file under a tree with its sha256 and mtime.
+cat > "$T/snap.py" <<'PYEOF'
+import hashlib, json, os, sys
+root = sys.argv[1]
+out = {}
+for d, _, files in os.walk(root):
+    for f in files:
+        p = os.path.join(d, f)
+        st = os.stat(p)
+        out[os.path.relpath(p, root)] = [hashlib.sha256(open(p, 'rb').read()).hexdigest(), st.st_mtime_ns]
+print(json.dumps(out, sort_keys=True))
+PYEOF
+wait_for() { local n=0; while [ ! -e "$1" ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done; [ -e "$1" ]; }
+RS="2026-10-31-topup1"
+touch "$T/gate-solo"
+JOB_SEARCH_KIT="$T/race-solo" KIT_STATE_DIR="$T/race-solo" python3 "$T/race-sweep.py" "$KIT/scripts/job-sweep.py" "$RS" "$T/gate-solo" "$T/started-solo" >/dev/null 2>&1
+solo_rc=$?
+JOB_SEARCH_KIT="$RK" KIT_STATE_DIR="$RK" python3 "$T/race-sweep.py" "$KIT/scripts/job-sweep.py" "$RS" "$T/gate-a" "$T/started-a" >"$T/race-a.out" 2>&1 &
+A_PID=$!
+if wait_for "$T/started-a" && [ -f "$RK/.kit/locks/stamp-$RS.lock" ]; then
+  python3 "$T/snap.py" "$RK" > "$T/snap-before.json"
+  JOB_SEARCH_KIT="$RK" KIT_STATE_DIR="$RK" python3 "$T/race-sweep.py" "$KIT/scripts/job-sweep.py" "$RS" "$T/gate-b" "$T/started-b" >"$T/race-b.out" 2>&1
+  b_rc=$?
+  JOB_SEARCH_KIT="$RK" KIT_STATE_DIR="$RK" python3 "$KIT/scripts/job-capture.py" --from-daily "$RS-backlog" --no-wake >"$T/race-c.out" 2>&1
+  c_rc=$?
+  python3 "$T/snap.py" "$RK" > "$T/snap-after.json"
+  touch "$T/gate-a"
+  wait $A_PID; a_rc=$?
+  [ "$b_rc" -eq 3 ] && grep -q "BLOCKED: stamp $RS is being written by another run right now" "$T/race-b.out" \
+    && grep -q "writer:  job-sweep.py (pid $A_PID on" "$T/race-b.out" \
+    && grep -q "status:  pid $A_PID is still running on this host" "$T/race-b.out" \
+    && grep -q -- "--stamp $RS" "$T/race-b.out" \
+    && grep -q "Nothing was written by this run" "$T/race-b.out" \
+    && ! grep -q "rm '" "$T/race-b.out" \
+    && [ ! -e "$T/started-b" ] \
+    && ok "stamp guard: second sweep on a live stamp is BLOCKED, names the first writer, never reached the network" \
+    || bad "stamp guard: second sweep not blocked as specified (rc=$b_rc): $(head -3 "$T/race-b.out")"
+  [ "$c_rc" -eq 3 ] && grep -q "BLOCKED: stamp $RS is being written" "$T/race-c.out" \
+    && grep -q "writer:  job-sweep.py (pid $A_PID" "$T/race-c.out" \
+    && [ ! -e "$RK/postings/capture-$RS-backlog.json" ] && [ ! -e "$RK/sweeps/capture-attempts.json" ] \
+    && ok "stamp guard: capture of the -backlog phase is blocked by the scan's lock, no index or journal written" \
+    || bad "stamp guard: backlog capture not blocked by the scan lock (rc=$c_rc): $(head -3 "$T/race-c.out")"
+  cmp -s "$T/snap-before.json" "$T/snap-after.json" \
+    && ok "stamp guard: no file in the kit tree changed (hash or mtime) while the blocked writers ran" \
+    || bad "stamp guard: blocked writers changed files: $(python3 -c "
+import json; a=json.load(open('$T/snap-before.json')); b=json.load(open('$T/snap-after.json'))
+print(sorted(set(a)^set(b)), [k for k in a if k in b and a[k]!=b[k]])")"
+  [ "$a_rc" -eq 0 ] && [ "$solo_rc" -eq 0 ] \
+    && cmp -s "$RK/sweeps/sweep-$RS.json" "$T/race-solo/sweeps/sweep-$RS.json" \
+    && cmp -s "$RK/sweeps/lead-ledger.json" "$T/race-solo/sweeps/lead-ledger.json" \
+    && python3 -c "
+import json; d=json.load(open('$RK/sweeps/sweep-$RS.json'))
+assert d['stamp']=='$RS' and [j['id'] for j in d['jobs']]==['li-9001','li-9002'] and 'stampLock' not in d, d
+l=json.load(open('$RK/sweeps/lead-ledger.json')); assert l['li-9001']['at']=='$RS' and l['li-9002']['at']=='$RS' and 'li-9000' in l, l" 2>/dev/null \
+    && [ ! -e "$RK/.kit/locks/stamp-$RS.lock" ] \
+    && ok "stamp guard: first writer's sweep file and ledger are byte-identical to a solo run, lock released on exit" \
+    || bad "stamp guard: raced first writer differs from solo run (a_rc=$a_rc solo_rc=$solo_rc)"
+else
+  kill $A_PID 2>/dev/null; wait $A_PID 2>/dev/null
+  bad "stamp guard: writer A never reached its fetch holding the lock: $(cat "$T/race-a.out" | head -5)"
+  bad "stamp guard: (skipped) backlog capture block"; bad "stamp guard: (skipped) tree unchanged"; bad "stamp guard: (skipped) byte-identical"
+fi
+
+# 96. Stamp-level single-writer guard, capture. Same shape as 95 for
+# job-capture: writer A holds the stamp frozen in its first (faked) fetch,
+# writer B on the same stamp is BLOCKED and changes nothing, A finishes with
+# a complete index and the same saved set, journal rows and posting files
+# as a solo run (timestamps and heartbeat fields normalized, everything
+# else equal).
+CK="$T/race-capture-kit"
+mkdir -p "$CK/sweeps" "$CK/postings"
+cp "$RK/config.json" "$CK/config.json"
+cat > "$CK/sweeps/sweep-2026-10-31-topup2.json" <<'EOF'
+{"stamp": "2026-10-31-topup2", "days": 1, "jobs": [
+ {"source": "linkedin", "id": "li-9101", "title": "Finance Manager", "company": "Northwind",
+  "location": "Toronto, Ontario, Canada", "url": "https://ca.linkedin.com/jobs/view/finance-manager-at-northwind-4451179101"},
+ {"source": "linkedin", "id": "li-9102", "title": "FP&A Manager", "company": "Contoso",
+  "location": "Toronto, Ontario, Canada", "url": "https://ca.linkedin.com/jobs/view/fpa-manager-at-contoso-4451179102"}],
+ "verifyLocation": []}
+EOF
+cp -r "$CK" "$T/race-capture-solo"
+cat > "$T/race-capture.py" <<'PYEOF'
+import io, os, pathlib, sys, time, urllib.request
+script, stamp, gate, started = sys.argv[1:5]
+src = open(script).read().split('if __name__ == "__main__"')[0]
+g = {'__name__': 'capture_under_test', '__file__': script}
+exec(compile(src, script, 'exec'), g)
+g["LINKEDIN_MIN_INTERVAL"] = 0.0
+g["DEFAULT_PACE"] = 0.0
+class R:
+    def __init__(s, b): s.b = b
+    def read(s): return s.b
+def fake(req, timeout=None):
+    pathlib.Path(started).touch()
+    deadline = time.time() + 30
+    while not os.path.exists(gate):
+        if time.time() > deadline:
+            raise SystemExit("gate never opened")
+        time.sleep(0.05)
+    body = " ".join([f"Own the monthly forecast for a growing division in Toronto, Ontario. {req.full_url[-4:]}"] * 8)
+    return R(f'<div class="show-more-less-html__markup">{body}</div>'.encode())
+urllib.request.urlopen = fake
+sys.argv = ["job-capture.py", "--from-daily", stamp, "--no-wake"]
+sys.exit(g["main"]())
+PYEOF
+# Normalized compare of two capture kits: index minus heartbeat/time fields,
+# attempts minus lastAttempt, postings minus the captured: line, same files.
+cat > "$T/norm-compare.py" <<'PYEOF'
+import json, os, re, sys
+a, b = sys.argv[1:3]
+VOLATILE = {"at", "idleSeconds", "on", "lastAttempt"}
+def strip(o, root):
+    if isinstance(o, dict):
+        return {k: strip(v, root) for k, v in o.items() if k not in VOLATILE}
+    if isinstance(o, list):
+        return [strip(x, root) for x in o]
+    if isinstance(o, str):
+        return o.replace(os.path.abspath(root), "<kit>")  # the index records absolute posting paths
+    return o
+def view(root):
+    out = {}
+    for d, _, files in os.walk(root):
+        for f in files:
+            p = os.path.join(d, f)
+            rel = os.path.relpath(p, root)
+            if rel.startswith(".kit") or rel == "request-budget.json":
+                continue
+            raw = open(p, "rb").read()
+            if f.endswith(".json"):
+                out[rel] = json.dumps(strip(json.loads(raw), root), sort_keys=True)
+            elif f.endswith(".md"):
+                out[rel] = re.sub(r"^captured: .*$", "captured: X", raw.decode(), flags=re.M)
+            else:
+                out[rel] = raw
+    return out
+va, vb = view(a), view(b)
+assert set(va) == set(vb), (sorted(set(va) ^ set(vb)))
+diff = [k for k in va if va[k] != vb[k]]
+assert not diff, diff
+print("same")
+PYEOF
+CS="2026-10-31-topup2"
+touch "$T/gate-csolo"
+JOB_SEARCH_KIT="$T/race-capture-solo" KIT_STATE_DIR="$T/race-capture-solo" python3 "$T/race-capture.py" "$KIT/scripts/job-capture.py" "$CS" "$T/gate-csolo" "$T/started-csolo" >/dev/null 2>&1
+csolo_rc=$?
+JOB_SEARCH_KIT="$CK" KIT_STATE_DIR="$CK" python3 "$T/race-capture.py" "$KIT/scripts/job-capture.py" "$CS" "$T/gate-ca" "$T/started-ca" >"$T/race-ca.out" 2>&1 &
+CA_PID=$!
+if wait_for "$T/started-ca" && [ -f "$CK/.kit/locks/stamp-$CS.lock" ]; then
+  sleep 0.3
+  python3 "$T/snap.py" "$CK" > "$T/csnap-before.json"
+  JOB_SEARCH_KIT="$CK" KIT_STATE_DIR="$CK" python3 "$T/race-capture.py" "$KIT/scripts/job-capture.py" "$CS" "$T/gate-cb" "$T/started-cb" >"$T/race-cb.out" 2>&1
+  cb_rc=$?
+  python3 "$T/snap.py" "$CK" > "$T/csnap-after.json"
+  touch "$T/gate-ca"
+  wait $CA_PID; ca_rc=$?
+  [ "$cb_rc" -eq 3 ] && grep -q "BLOCKED: stamp $CS is being written by another run right now" "$T/race-cb.out" \
+    && grep -q "writer:  job-capture.py (pid $CA_PID on" "$T/race-cb.out" \
+    && grep -q -- "--from-daily $CS" "$T/race-cb.out" \
+    && [ ! -e "$T/started-cb" ] \
+    && ok "stamp guard: second capture on a live stamp is BLOCKED naming the first capture, no fetch made" \
+    || bad "stamp guard: second capture not blocked as specified (rc=$cb_rc): $(head -3 "$T/race-cb.out")"
+  cmp -s "$T/csnap-before.json" "$T/csnap-after.json" \
+    && ok "stamp guard: blocked capture changed no file (index, journal, postings, budget all untouched)" \
+    || bad "stamp guard: blocked capture changed files: $(python3 -c "
+import json; a=json.load(open('$T/csnap-before.json')); b=json.load(open('$T/csnap-after.json'))
+print(sorted(set(a)^set(b)), [k for k in a if k in b and a[k]!=b[k]])")"
+  [ "$ca_rc" -eq 0 ] && [ "$csolo_rc" -eq 0 ] \
+    && python3 "$T/norm-compare.py" "$CK" "$T/race-capture-solo" >/dev/null 2>&1 \
+    && python3 -c "
+import json; d=json.load(open('$CK/postings/capture-$CS.json'))
+assert d['status']=='complete' and len(d['saved'])==2 and d['unread']==[] and 'stampLock' not in d, d
+j=json.load(open('$CK/sweeps/capture-attempts.json'))['leads']; assert set(j)=={'li-9101','li-9102'}, j" 2>/dev/null \
+    && [ ! -e "$CK/.kit/locks/stamp-$CS.lock" ] \
+    && ok "stamp guard: first capture's index, attempts journal and postings match a solo run, lock released" \
+    || bad "stamp guard: raced first capture differs from solo run (ca_rc=$ca_rc csolo_rc=$csolo_rc): $(python3 "$T/norm-compare.py" "$CK" "$T/race-capture-solo" 2>&1 | tail -1)"
+else
+  kill $CA_PID 2>/dev/null; wait $CA_PID 2>/dev/null
+  bad "stamp guard: capture writer A never reached its fetch holding the lock: $(head -5 "$T/race-ca.out")"
+  bad "stamp guard: (skipped) capture tree unchanged"; bad "stamp guard: (skipped) capture matches solo"
+fi
+
+# 97. The guard is per active run, not a permanent ban. Sequential writers on
+# the same stamp across separate, completed runs all succeed, and a run that
+# dies before finishing (no sweep file for the stamp) still gives the stamp
+# back and leaves no index behind.
+touch "$T/gate-seq"
+JOB_SEARCH_KIT="$RK" KIT_STATE_DIR="$RK" python3 "$T/race-sweep.py" "$KIT/scripts/job-sweep.py" "$RS" "$T/gate-seq" "$T/started-seq1" >/dev/null 2>&1; s1=$?
+JOB_SEARCH_KIT="$RK" KIT_STATE_DIR="$RK" python3 "$T/race-sweep.py" "$KIT/scripts/job-sweep.py" "$RS" "$T/gate-seq" "$T/started-seq2" >/dev/null 2>&1; s2=$?
+JOB_SEARCH_KIT="$RK" KIT_STATE_DIR="$RK" python3 "$KIT/scripts/job-sweep.py" --undecided --stamp "$RS" >/dev/null 2>&1; s3=$?
+JOB_SEARCH_KIT="$RK" KIT_STATE_DIR="$RK" python3 "$KIT/scripts/job-sweep.py" --decide li-9001 --as declined --why "test" --stamp "$RS" >/dev/null 2>&1; s4=$?
+[ "$s1" -eq 0 ] && [ "$s2" -eq 0 ] && [ "$s3" -eq 0 ] && [ "$s4" -eq 0 ] \
+  && [ -e "$T/started-seq1" ] && [ -e "$T/started-seq2" ] \
+  && [ ! -e "$RK/.kit/locks/stamp-$RS.lock" ] && [ -z "$(ls -A "$RK/.kit/locks")" ] \
+  && ok "stamp guard: sequential sweep, sweep, backlog and stamped decide on one stamp all run; no lock left behind" \
+  || bad "stamp guard: sequential writers on one stamp failed ($s1 $s2 $s3 $s4) or left a lock: $(ls "$RK/.kit/locks")"
+JOB_SEARCH_KIT="$RK" KIT_STATE_DIR="$RK" python3 "$KIT/scripts/job-capture.py" --from-daily 2026-10-31-nosuch --no-wake >"$T/nosuch.out" 2>&1; ns_rc=$?
+[ "$ns_rc" -ne 0 ] && grep -q "no sweep found" "$T/nosuch.out" \
+  && [ ! -e "$RK/.kit/locks/stamp-2026-10-31-nosuch.lock" ] && [ ! -e "$RK/postings/capture-2026-10-31-nosuch.json" ] \
+  && ok "stamp guard: a run that fails after taking the lock releases it and leaves no index" \
+  || bad "stamp guard: failed run kept its lock or wrote an index (rc=$ns_rc)"
+
+# 98. A stale lock is reported, never stolen. A lock whose writer pid is dead
+# on this host blocks with the plain-words reason and the exact rm command,
+# and the file is still there afterwards; nothing was written. After the
+# buyer removes it, the same command runs. A lock from another host is live
+# inside the window (this host cannot check it) and stale past it.
+SK="$T/stale-kit"
+mkdir -p "$SK/sweeps" "$SK/.kit/locks"
+cp "$RK/config.json" "$SK/config.json"
+cp "$T/race-ledger.json" "$SK/sweeps/lead-ledger.json"
+true & DEAD_PID=$!; wait $DEAD_PID 2>/dev/null
+python3 - "$SK/.kit/locks/stamp-2026-10-31-topup3.lock" "$DEAD_PID" <<'PYEOF'
+import json, socket, sys, time
+json.dump({"script": "job-sweep.py", "pid": int(sys.argv[2]), "host": socket.gethostname(), "user": "buyer",
+           "argv": ["python3", "scripts/job-sweep.py", "--stamp", "2026-10-31-topup3"],
+           "startedAt": int(time.time()) - 600, "startedAtLocal": "2026-10-31 05:30 EDT",
+           "stamp": "2026-10-31-topup3"}, open(sys.argv[1], "w"))
+PYEOF
+JOB_SEARCH_KIT="$SK" KIT_STATE_DIR="$SK" python3 "$KIT/scripts/job-sweep.py" --undecided --stamp 2026-10-31-topup3 >"$T/stale.out" 2>&1; st_rc=$?
+[ "$st_rc" -eq 3 ] && grep -q "BLOCKED: stamp 2026-10-31-topup3 has a lock left behind by a run that is not finished cleanly" "$T/stale.out" \
+  && grep -q "pid $DEAD_PID is no longer running on this host" "$T/stale.out" \
+  && grep -q "never removed automatically" "$T/stale.out" \
+  && grep -q "rm '$SK/.kit/locks/stamp-2026-10-31-topup3.lock'" "$T/stale.out" \
+  && [ -f "$SK/.kit/locks/stamp-2026-10-31-topup3.lock" ] \
+  && [ ! -e "$SK/sweeps/sweep-2026-10-31-topup3-backlog.json" ] \
+  && ok "stamp guard: stale lock (dead writer) is reported with the rm command, never stolen, nothing written" \
+  || bad "stamp guard: stale lock handling (rc=$st_rc): $(head -3 "$T/stale.out")"
+rm -f "$SK/.kit/locks/stamp-2026-10-31-topup3.lock"
+JOB_SEARCH_KIT="$SK" KIT_STATE_DIR="$SK" python3 "$KIT/scripts/job-sweep.py" --undecided --stamp 2026-10-31-topup3 >/dev/null 2>&1 \
+  && [ -f "$SK/sweeps/sweep-2026-10-31-topup3-backlog.json" ] && [ ! -e "$SK/.kit/locks/stamp-2026-10-31-topup3.lock" ] \
+  && ok "stamp guard: after the buyer removes a stale lock the same command runs and releases cleanly" \
+  || bad "stamp guard: run after stale-lock removal"
+PYTHONPATH="$KIT/scripts/lib" python3 - "$SK" <<'PYEOF' 2>/dev/null \
+  && ok "stamp guard: base stamp keying, other-host locks live inside the window and stale past it, own-pid release only" \
+  || bad "stamp guard: stamp_lock unit behaviour"
+import json, os, pathlib, sys, time
+import stamp_lock as sl
+root = pathlib.Path(sys.argv[1])
+assert sl.base_stamp("2026-10-18-topup104-backlog") == "2026-10-18-topup104"
+assert sl.base_stamp("2026-10-18-topup105-backlog-backlog") == "2026-10-18-topup105"
+assert sl.base_stamp("2026-10-18-topup105-verify-backlog") == "2026-10-18-topup105-verify"
+assert sl.base_stamp("single") == "single"
+assert sl.lock_path(root, "X-backlog") == root / ".kit" / "locks" / "stamp-X.lock"
+assert sl.derive_fallback_stamp("X-backlog").endswith("-backlog") and sl.derive_fallback_stamp("X-backlog").startswith("X-w")
+p = sl.lock_path(root, "other-host")
+p.parent.mkdir(parents=True, exist_ok=True)
+p.write_text(json.dumps({"script": "job-sweep.py", "pid": 1, "host": "someone-elses-mac", "startedAt": int(time.time()) - 60}))
+assert sl.holder_status(sl.read_holder(p), p)[0] == "live"
+p.write_text(json.dumps({"script": "job-sweep.py", "pid": 1, "host": "someone-elses-mac", "startedAt": int(time.time()) - sl.STALE_AFTER - 60}))
+assert sl.holder_status(sl.read_holder(p), p)[0] == "stale"
+try:
+    sl.acquire(root, "other-host", "job-sweep.py")
+    raise AssertionError("acquired over an existing lock")
+except sl.StampLocked as e:
+    assert e.stale and "rm '" in str(e)
+assert p.exists(), "stale lock was stolen"
+p.unlink()
+lock = sl.acquire(root, "mine", "job-sweep.py", argv=["x"])
+held = json.loads(lock.path.read_text())
+assert held["pid"] == os.getpid() and held["stamp"] == "mine" and held["argv"] == ["x"]
+# release never deletes a lock that is no longer ours
+lock.path.write_text(json.dumps(dict(held, pid=held["pid"] + 100000)))
+lock.release()
+assert lock.path.exists(), "release deleted another writer's lock"
+lock.path.unlink()
+PYEOF
+
+# 99. Defense in depth: when the lock cannot be taken at all (the lock folder
+# cannot be created), the writer does not share the stamp blind. It writes
+# under a stamp of its own, says so on stderr and in the report's stampLock
+# field, and the requested stamp's files are not touched.
+FK="$T/fallback-kit"
+mkdir -p "$FK/sweeps" "$FK/postings" "$FK/.kit"
+cp "$RK/config.json" "$FK/config.json"
+cp "$T/race-ledger.json" "$FK/sweeps/lead-ledger.json"
+cp "$CK/sweeps/sweep-2026-10-31-topup2.json" "$FK/sweeps/sweep-2026-10-31-topup4.json"
+: > "$FK/.kit/locks"   # a file where the lock directory must be: mkdir fails
+JOB_SEARCH_KIT="$FK" KIT_STATE_DIR="$FK" python3 "$KIT/scripts/job-sweep.py" --undecided --stamp 2026-10-31-topup4 >"$T/fb.out" 2>"$T/fb.err"; fb_rc=$?
+[ "$fb_rc" -eq 0 ] && grep -q "WARNING: the stamp lock for 2026-10-31-topup4 could not be taken" "$T/fb.err" \
+  && grep -q "writes under its own stamp 2026-10-31-topup4-w" "$T/fb.out" \
+  && [ ! -e "$FK/sweeps/sweep-2026-10-31-topup4-backlog.json" ] \
+  && python3 - "$FK" <<'PYEOF' 2>/dev/null \
+  && ok "stamp guard: lock unavailable, sweep derives its own stamp and says so in the backlog report" \
+  || bad "stamp guard: sweep fallback stamp (rc=$fb_rc): $(tail -2 "$T/fb.err")"
+import glob, json, os, re, sys
+files = glob.glob(os.path.join(sys.argv[1], "sweeps", "sweep-2026-10-31-topup4-w*-backlog.json"))
+assert len(files) == 1, files
+d = json.load(open(files[0]))
+assert re.fullmatch(r"2026-10-31-topup4-w\d+-\d+-backlog", d["stamp"]), d["stamp"]
+assert d["stampLock"]["fallback"] is True and d["stampLock"]["requestedStamp"] == "2026-10-31-topup4", d["stampLock"]
+assert d["stampLock"]["stamp"] + "-backlog" == d["stamp"], d["stampLock"]
+assert [j["id"] for j in d["jobs"]] == ["li-9000"], d["jobs"]
+PYEOF
+touch "$T/gate-fb"
+JOB_SEARCH_KIT="$FK" KIT_STATE_DIR="$FK" python3 "$T/race-capture.py" "$KIT/scripts/job-capture.py" 2026-10-31-topup4 "$T/gate-fb" "$T/started-fb" >"$T/fbc.out" 2>"$T/fbc.err"; fbc_rc=$?
+[ "$fbc_rc" -eq 0 ] && grep -q "WARNING: the stamp lock for 2026-10-31-topup4 could not be taken" "$T/fbc.err" \
+  && [ ! -e "$FK/postings/capture-2026-10-31-topup4.json" ] \
+  && python3 - "$FK" <<'PYEOF' 2>/dev/null \
+  && ok "stamp guard: lock unavailable, capture reads the requested sweep but indexes under its own stamp and says so" \
+  || bad "stamp guard: capture fallback stamp (rc=$fbc_rc): $(tail -2 "$T/fbc.err")"
+import glob, json, os, re, sys
+files = glob.glob(os.path.join(sys.argv[1], "postings", "capture-2026-10-31-topup4-w*.json"))
+assert len(files) == 1, files
+d = json.load(open(files[0]))
+assert d["status"] == "complete" and len(d["saved"]) == 2, d
+assert re.fullmatch(r"2026-10-31-topup4-w\d+-\d+", d["stamp"]), d["stamp"]
+assert d["stampLock"]["fallback"] is True and d["stampLock"]["requestedStamp"] == "2026-10-31-topup4", d["stampLock"]
+PYEOF
+
+# 100. The guard ships and the skill says what it does. job-sourcing 1.8.6:
+# one writer per stamp, the BLOCKED wording a buyer will see, the stale-lock
+# rule, the fallback stamp; stamp_lock.py is packed and both entry points
+# take the guard before any shared write.
+grep -q "^scripts/lib/stamp_lock.py$" "$KIT/PACKING_LIST.txt" \
+  && grep -q "stamp_guard(KIT, stamp, \"job-sweep.py\")" "$KIT/scripts/job-sweep.py" \
+  && grep -q "stamp_guard(KIT, stamp, \"job-capture.py\")" "$KIT/scripts/job-capture.py" \
+  && ! grep -q "—" "$KIT/scripts/lib/stamp_lock.py" \
+  && ok "stamp guard: stamp_lock.py packed, both entry points call the guard, no em dashes" \
+  || bad "stamp guard: mechanism not wired or not packed"
+grep -q "One writer per stamp" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q "The stamp is a lock, not just a filename" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q "BLOCKED: stamp X is being written by another run right now" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q "Never run two passes on one stamp" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q "never removed automatically" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q 'X-w<pid>-<seconds>' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q "The capture takes the same stamp lock the sweep took" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "job-sourcing 1.8.6: one writer per stamp, blocked wording, stale rule and fallback stamp documented" \
+  || bad "job-sourcing: stamp guard text missing"
 
 echo "---"
 echo "$pass passed, $fail failed"

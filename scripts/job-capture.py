@@ -80,6 +80,7 @@ _LIB = pathlib.Path(__file__).resolve().parent / "lib"
 if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 from request_budget import SourceRequestBudget  # noqa: E402
+from stamp_lock import EXIT_BLOCKED, StampLocked, guard as stamp_guard  # noqa: E402
 
 
 def _buyer_config():
@@ -1159,7 +1160,23 @@ def watchdog(write_index, no_wake):
             wake_me()
 
 
+# The stamp lock this process holds, released by main() on every exit path.
+_STAMP_LOCK = None
+
+
 def main():
+    """Run the capture and always give the stamp back, however the run ends."""
+    global _STAMP_LOCK
+    try:
+        return _main()
+    finally:
+        if _STAMP_LOCK is not None:
+            _STAMP_LOCK.release()
+            _STAMP_LOCK = None
+
+
+def _main():
+    global _STAMP_LOCK
     import sys as _sys, os as _os
     _lib = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "lib")
     if _lib not in _sys.path:
@@ -1223,6 +1240,25 @@ def main():
               f"\nlog {log}")
         return 0
 
+    # One writer per stamp. The index, the attempts journal rows and the
+    # posting files this run writes all belong to the stamp, and a second
+    # capture on the same stamp overwrote the first one's index and journal
+    # on 2026-10-18 (topup104). Taken here, after the detach hop (the child
+    # is the writer, not the parent that just exited) and before the index
+    # exists, so a blocked run leaves no file behind. The sweep file is still
+    # read under the stamp asked for; only what this run writes moves when
+    # the lock cannot be taken at all and a fallback stamp is derived.
+    lock_note = None
+    try:
+        _STAMP_LOCK, stamp, lock_note = stamp_guard(KIT, stamp, "job-capture.py")
+    except StampLocked as held:
+        print(str(held), file=sys.stderr)
+        return EXIT_BLOCKED
+    if lock_note:
+        print(lock_note, file=sys.stderr)
+    lock_report = ({"fallback": True, "requestedStamp": a.from_daily or "single",
+                    "stamp": stamp, "note": lock_note} if lock_note else None)
+
     jobs = load_jobs(a)
     identity_index = capture_identity_index()
     identity_lock = threading.Lock()
@@ -1250,6 +1286,7 @@ def main():
              # the whole diagnosis; on a live one it is the difference between
              # slow and wedged, which is not visible any other way.
              "on": _beat["what"], "idleSeconds": round(time.monotonic() - _beat["at"]),
+             **({"stampLock": lock_report} if lock_report else {}),
              "saved": saved, "unread": unread, "dropped": dropped}, indent=1))
 
     beat("loading")
@@ -1482,6 +1519,8 @@ def main():
         print(f"  {len(off)} saved with an out-of-market location and no remote "
               f"line in the body. Read them, do not assume.")
     print("\nNothing here judged fit. That is the next step, and it is a read.")
+    if lock_note:
+        print(f"\n{lock_note}")
     # The last line of the run says it finished, in a shape that survives being
     # read out of a log tail. The run itself must be detached (`nohup ... &
     # disown`); a harness-tracked background job is torn down with the turn that
