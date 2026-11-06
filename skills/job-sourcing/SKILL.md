@@ -1,6 +1,6 @@
 ---
 name: job-sourcing
-version: "1.8.6"
+version: "1.8.7"
 description: "Daily job scan. Searches Adzuna and LinkedIn for new postings from the last 24 hours, dedupes them, scores each one against the buyer's career profile, and produces the ranked list the buyer reviews each morning."
 outputs:
   - "{kit}/ranked-list-*.json"  # Step 7
@@ -214,6 +214,8 @@ The main agent reviews every staged role before it enters the hub. This is not o
 
 Only roles passing all checks get the hub's `addrole` action, in ranked order. Roles failing any check are marked `blocked` with the specific reason, logged in the scan report, and never given hub cards. The buyer never sees blocked roles.
 
+The review is recorded in one canonical place: the main agent writes a `step9_review` object into that staging file itself, holding expected, added, blocked and the per-role decisions with reasons, and the ranked list for the same stamp carries the same review. That record is the review outcome. Blocked roles never enter the hub by design, so a blocked role's absence from the hub is expected and is never, on its own, evidence that no review happened.
+
 The scan is not complete until the review is done and the hub is updated. A worker's reconciliation report ("expected/added/blocked") is the worker's claim, not the review. The main agent verifies the staged roles independently against this checklist before publishing. A run that leaves an unreviewed role in the hub is an incomplete run.
 
 This step runs whether or not a brief follows. On the buyer's work-free days the brief stays silent, but the hub still updates after review: the silence covers user-facing messages, never the system of record.
@@ -225,6 +227,8 @@ Report the reconciliation with three numbers, every run, no exceptions: expected
 The review gate has no timeout escape. Staged roles never auto-publish: a timeout is not a review, and no background path may move a staged role into the hub on its own. The main agent's explicit review is the only way a staged role enters the hub.
 
 If 15 minutes pass after the staging file is written without the review completing, the next hub-watch run flags the staging file as REVIEW OVERDUE and tells the buyer plainly: how many roles are staged, since when, and that the review is late. The flag repeats every run until the review completes. Staged work never waits silently, and the buyer never has to chase it. This rule exists because an agent may otherwise invent its own timeout policy; the pack defines the only path.
+
+Before any run reports an older staging file as unreviewed, it reads that file's `step9_review` and the same stamp's ranked list. A file whose `step9_review` records every staged role as added or blocked is resolved, however old it is, and is never re-flagged. Hub absence alone does not make a file overdue: blocked roles are absent from the hub because the review kept them out.
 
 ## Step 9: Review and silently clean up
 

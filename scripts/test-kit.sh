@@ -422,7 +422,7 @@ PYEOF
     && grep -q "Nothing unvalidated moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 3 wires in the reading gate" \
     || bad "job-sourcing reading-gate wiring"
-  grep -q 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
+  grep -q 'version: "1.8.7"' "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing version bumped to 1.8.5" || bad "job-sourcing version bump"
   grep -q 'Step 7 is not complete until every ranked role is marked decided' "$KIT/skills/job-sourcing/SKILL.md" \
     && ok "job-sourcing Step 7 decides-mark verification wired" || bad "job-sourcing Step 7 verification missing"
@@ -3022,7 +3022,7 @@ grep -qi "If the buyer volunteers a credential on their own" "$KIT/skills/inbox-
   && grep -qi "any ad-hoc" "$KIT/skills/inbox-watch/SKILL.md" \
   && grep -qi "includeSpamTrash=true" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi 'version: "1.10.0"' "$KIT/skills/inbox-watch/SKILL.md" \
-  && grep -qi 'version: "1.6.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'version: "1.6.1"' "$KIT/skills/hub-watch/SKILL.md" \
   && ok "inbox-watch 1.10.0 / hub-watch 1.6.0: volunteered-credential rule and all-folders search scope" \
   || bad "inbox-watch 1.10.0 / hub-watch 1.2.0: volunteered-credential or search-scope rule missing"
 
@@ -3112,7 +3112,7 @@ grep -qi "Manual handoff package (last resort only)" "$KIT/skills/application-su
 grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Step 9: Main-agent review gate (nothing reaches the hub unreviewed)" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "staged-roles-<stamp>.json" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.7"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.6.0: main-agent review gate before hub publish" \
   || bad "job-sourcing: review gate missing"
 
@@ -3124,7 +3124,7 @@ grep -qi "Step 8: Stage new roles (do not publish to hub yet)" "$KIT/skills/job-
 grep -qi "pending_approvals" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "STILL PENDING" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "Persistent re-ping" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi 'version: "1.6.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'version: "1.6.1"' "$KIT/skills/hub-watch/SKILL.md" \
   && ok "hub-watch 1.6.0: persistent re-ping for stalled approvals" \
   || bad "hub-watch: re-ping rule missing"
 
@@ -3162,7 +3162,7 @@ grep -qi "Overdue review escalation (the gate has no timeout)" "$KIT/skills/job-
   && grep -qi "REVIEW OVERDUE" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "Overdue review check" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "REVIEW OVERDUE" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi 'version: "1.6.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'version: "1.6.1"' "$KIT/skills/hub-watch/SKILL.md" \
   && ok "overdue-review escalation: no auto-publish, REVIEW OVERDUE flag" \
   || bad "overdue-review escalation rule missing"
 
@@ -3205,7 +3205,7 @@ grep -qi "omitted, never sent as null" "$KIT/references/hub-design.md" \
 # reposts, never score them blind. job-sourcing 1.7.0.)
 grep -qi "Also compare this sweep's own fresh captures by JD hash" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never score all of them blind" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.7"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.7.0: within-sweep JD-hash repost dedupe" \
   || bad "job-sourcing: within-sweep repost dedupe missing"
 
@@ -3281,10 +3281,10 @@ grep -qi "Never run a test attach on a live role card" "$KIT/references/hub-desi
 grep -qi 'declined in hub: <verbatim reason>' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "Never paraphrase or shorten the reason" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "buyer-initiated withdrawal" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi 'version: "1.6.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'version: "1.6.1"' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "read the ledger reasons, not just the counts" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'a reason that names the employer' "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.7"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "employer veto: hub decline reasons flow verbatim into the ledger, Step 0 fires the veto on them" \
   || bad "employer-veto signal path: verbatim hub reasons missing"
 
@@ -3299,7 +3299,7 @@ grep -qi 'declined in hub: <verbatim reason>' "$KIT/skills/hub-watch/SKILL.md" \
 grep -qi 'add the employer to banned_employers' "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'a veto sitting only in deal_breakers does not stop a sweep' "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi 'copy it into banned_employers on the spot' "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.7"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "employer veto: vetoed employers land in banned_employers so the sweep gate drops them" \
   || bad "employer veto write location"
 
@@ -3376,7 +3376,7 @@ grep -qi "Adzuna detail failure fallback" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "seeMoreJobPostings/search" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "never accept the first hit without the company check" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "A confirmed LinkedIn posting becomes the capture" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -qi 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -qi 'version: "1.8.7"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.8.3: Adzuna detail failure falls back to LinkedIn guest resolution" \
   || bad "job-sourcing: Adzuna detail fallback missing"
 
@@ -3565,7 +3565,7 @@ bc=$(grep -n 'job-capture.py --from-daily [0-9-]*-backlog' "$KIT/skills/job-sour
 sw=$(grep -n 'job-sweep.py --source linkedin --source adzuna' "$KIT/skills/job-sourcing/SKILL.md" | head -1 | cut -d: -f1)
 [ -n "$bl" ] && [ -n "$bc" ] && [ -n "$sw" ] && [ "$bl" -lt "$bc" ] && [ "$bc" -lt "$sw" ] \
   && grep -q "Backlog first, then search" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -q 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q 'version: "1.8.7"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.8.5: backlog capture is ordered before the new search" \
   || bad "job-sourcing backlog-first ordering"
 
@@ -4386,7 +4386,7 @@ grep -qi "a worker report is never evidence" "$KIT/skills/job-sourcing/SKILL.md"
   && grep -qi "re-run the gate itself on those exact files" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "verbatim gate output" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -qi "No delegated reading or judgment moves downstream" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -q 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q 'version: "1.8.7"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.8.5: delegated reading/scoring verified on disk with gate re-run" \
   || bad "job-sourcing: delegated verification rule missing"
 
@@ -4445,7 +4445,7 @@ grep -qi "Counting hub state" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "counts must sum to the total number of roles returned" "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi 'up_next` count must equal the length of `pending_approvals`' "$KIT/skills/hub-watch/SKILL.md" \
   && grep -qi "Never report counts taken from the hub card layout" "$KIT/skills/hub-watch/SKILL.md" \
-  && grep -qi 'version: "1.6.0"' "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'version: "1.6.1"' "$KIT/skills/hub-watch/SKILL.md" \
   && ok "hub-watch 1.6.0: hub-state counts tallied from this run's gethub return only, resume attached is not applied" \
   || bad "hub-watch: gethub counting rule missing"
 
@@ -4832,9 +4832,31 @@ grep -q "One writer per stamp" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -q "never removed automatically" "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -q 'X-w<pid>-<seconds>' "$KIT/skills/job-sourcing/SKILL.md" \
   && grep -q "The capture takes the same stamp lock the sweep took" "$KIT/skills/job-sourcing/SKILL.md" \
-  && grep -q 'version: "1.8.6"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q 'version: "1.8.7"' "$KIT/skills/job-sourcing/SKILL.md" \
   && ok "job-sourcing 1.8.6: one writer per stamp, blocked wording, stale rule and fallback stamp documented" \
   || bad "job-sourcing: stamp guard text missing"
+
+# 101. Step 9 review outcome lives in the staging file itself (dogfood
+# 2026-11-03 to 2026-11-06: morning workers re-flagged WalterFedy and
+# Teladoc Health as unreviewed on four straight passes because they
+# judged by hub absence alone, while each staging file's step9_review
+# already recorded the blocked decision: WalterFedy blocked on location
+# 2026-11-03, Teladoc blocked on location 2026-10-29. Blocked roles
+# never enter the hub, so hub absence is the expected result of a
+# completed review, not evidence it never happened. job-sourcing 1.8.7
+# names step9_review in the staging file as the canonical record;
+# hub-watch 1.6.1 reads resolution from that record.)
+grep -q "step9_review" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q "never, on its own, evidence that no review happened" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q "Hub absence alone does not make a file overdue" "$KIT/skills/job-sourcing/SKILL.md" \
+  && grep -q 'version: "1.8.7"' "$KIT/skills/job-sourcing/SKILL.md" \
+  && ok "job-sourcing 1.8.7: step9_review in the staging file is the canonical review record, hub absence alone is not unreviewed" \
+  || bad "job-sourcing: step9_review canonical record rule missing"
+grep -qi "Resolution is read from the file itself" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi "absence from the hub alone never makes a file overdue" "$KIT/skills/hub-watch/SKILL.md" \
+  && grep -qi 'version: "1.6.1"' "$KIT/skills/hub-watch/SKILL.md" \
+  && ok "hub-watch 1.6.1: overdue check reads step9_review in the staging file, complete review never flagged" \
+  || bad "hub-watch: step9_review overdue rule missing"
 
 echo "---"
 echo "$pass passed, $fail failed"

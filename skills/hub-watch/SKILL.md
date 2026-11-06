@@ -1,6 +1,6 @@
 ---
 name: hub-watch
-version: "1.6.0"
+version: "1.6.1"
 description: "Watches the hub for buyer decisions between runs. Every 15 minutes it diffs hub role states against a watermark; approvals ping the agent so the tailor-and-submit queue starts now, declines are ledgered silently."
 ---
 
@@ -84,7 +84,7 @@ Every run, after the hub and inbox legs, review what the background scripts did 
 
 ### Overdue review check
 
-Every run, list `staged-roles-*.json` in the kit folder. A staging file is overdue when it is older than 15 minutes and its staged roles have not all been resolved (added to the hub or marked blocked in a scan report). For each overdue file, message the buyer: "REVIEW OVERDUE: N roles staged at <time> are still waiting for review." Repeat the flag every run until the review completes. Staged roles never auto-publish; the review gate has no timeout escape.
+Every run, list `staged-roles-*.json` in the kit folder. A staging file is overdue when it is older than 15 minutes and its staged roles have not all been resolved. Resolution is read from the file itself: open the staging file and read its `step9_review` object, and check the same stamp's ranked list, which carries the same review. A staged role is resolved when that record marks it added (it is in the hub) or blocked with a reason. Blocked roles never enter the hub by design, so absence from the hub alone never makes a file overdue, and a file with a complete `step9_review` is never flagged, however old it is. For each overdue file, message the buyer: "REVIEW OVERDUE: N roles staged at <time> are still waiting for review." Repeat the flag every run until the review completes. Staged roles never auto-publish; the review gate has no timeout escape.
 
 ## Scope note
 
