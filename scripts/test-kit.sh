@@ -751,6 +751,17 @@ t = ''.join(p.extract_text() or '' for p in r.pages)
 assert 1 <= len(r.pages) <= 2, 'page count'
 assert 'AMARA OSEI' in t and '200-person sales division' in t, 'text'
 " 2>/dev/null && ok "render: PDF text extracts intact" || bad "render PDF text"
+# 15a. Render: body text is left aligned, never fpdf2's justified default
+# (multi_cell without an align argument justifies, stretching word spacing).
+# Every multi_cell call must pass align="L" explicitly; the align="R"
+# date/meta cells are intentional and untouched.
+python3 -c "
+src = open('$KIT/scripts/lib/render_resume.py').read()
+calls = [ln for ln in src.splitlines() if '.multi_cell(' in ln]
+assert calls, 'no multi_cell calls found'
+missing = [ln.strip() for ln in calls if 'align=\"L\"' not in ln]
+assert not missing, 'multi_cell calls missing align=L: %r' % missing
+" 2>/dev/null && ok "render: body text left aligned (every multi_cell passes align=L)" || bad "render body alignment"
 printf 'not html' > "$T/bad.html"
 python3 "$KIT/scripts/lib/render_resume.py" "$T/bad.html" "$T/bad.pdf" >/dev/null 2>&1 \
   && bad "render accepted non-HTML" || ok "render: rejects non-HTML input"

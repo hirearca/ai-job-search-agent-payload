@@ -405,7 +405,7 @@ class ResumeRenderer:
         pdf.ln(4)
         self._text(SERIF, "", 10.8, ACCENT)
         pdf.set_char_spacing(0.4)
-        pdf.multi_cell(self.usable_w, 14, text)
+        pdf.multi_cell(self.usable_w, 14, text, align="L")
         pdf.set_char_spacing(0)
         self._rule()
         pdf.ln(3)
@@ -421,7 +421,7 @@ class ResumeRenderer:
             name, meta = [p.strip() for p in text.split(" | ", 1)]
         self._text(SERIF, "", 13, INK)
         y0 = pdf.get_y()
-        pdf.multi_cell(self.usable_w, 16, name)
+        pdf.multi_cell(self.usable_w, 16, name, align="L")
         if meta:
             # Production date style: "2022 - 2026". Same family as the role
             # date normalization; core PDF fonts have no true en dash.
@@ -497,7 +497,7 @@ class ResumeRenderer:
         # bullets do not repeat local numbers.
         self._need_space(40)
         self._text(SANS, "I", 9.5, SOFT)
-        self.pdf.multi_cell(self.usable_w, 12.2, text)
+        self.pdf.multi_cell(self.usable_w, 12.2, text, align="L")
         self.pdf.ln(2)
         self._after_h2 = False
 
@@ -508,7 +508,7 @@ class ResumeRenderer:
         x_text = pdf.l_margin + 13
         self._text(SANS, "", 9.1, BODY)
         pdf.set_xy(x_text, y0)
-        pdf.multi_cell(self.usable_w - 13, 11.8, text)
+        pdf.multi_cell(self.usable_w - 13, 11.8, text, align="L")
         # Accent dash marker (production's 7x2px rect).
         pdf.set_fill_color(*ACCENT)
         pdf.rect(pdf.l_margin + 3, y0 + 4.4, 5, 1.7, style="F")
@@ -518,7 +518,7 @@ class ResumeRenderer:
     def paragraph(self, text):
         self._need_space(40)
         self._text(SANS, "", 9.5, BODY)
-        self.pdf.multi_cell(self.usable_w, 13.2, text)
+        self.pdf.multi_cell(self.usable_w, 13.2, text, align="L")
         self.pdf.ln(2)
         self._after_h2 = False
 
@@ -527,7 +527,7 @@ class ResumeRenderer:
         # Consecutive profile blocks are merged by render() before this.
         self._need_space(50)
         self._text(SANS, "", 9.55, BODY)
-        self.pdf.multi_cell(self.usable_w, 13.9, text)
+        self.pdf.multi_cell(self.usable_w, 13.9, text, align="L")
         self.pdf.ln(2)
         self._after_h2 = False
 
@@ -553,14 +553,14 @@ class ResumeRenderer:
         # Content.
         self._text(SANS, "", 8.75, BODY)
         pdf.set_xy(pdf.l_margin + 122, y0)
-        pdf.multi_cell(self.usable_w - 122, 11.2, content)
+        pdf.multi_cell(self.usable_w - 122, 11.2, content, align="L")
         pdf.ln(1.5)
         self._after_h2 = False
 
     def education(self, text):
         self._need_space(40)
         self._text(SANS, "", 8.5, BODY)
-        self.pdf.multi_cell(self.usable_w, 12, text)
+        self.pdf.multi_cell(self.usable_w, 12, text, align="L")
         self.pdf.ln(1.5)
         self._after_h2 = False
 
@@ -575,7 +575,7 @@ class ResumeRenderer:
         # separators and unspaced parenthetical years, e.g.
         # "Earlier: Firm A, Clerk (2012-2015) · Firm B, Analyst (2015-2016)".
         # No normalization; the bank line carries the exact format.
-        pdf.multi_cell(self.usable_w, 12, text)
+        pdf.multi_cell(self.usable_w, 12, text, align="L")
         pdf.ln(1.5)
         self._after_h2 = False
 
